@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { callsTo, reply, stubFetch, wrapBook } from '../../test-utils';
 import { LiveRegions } from '../../ui/Live';
@@ -26,6 +26,13 @@ describe('Get Steward ready', () => {
     expect(screen.getAllByTestId('ready-row').map((r) => r.querySelector('.setup__title')!.textContent)).toEqual(
       ['Your household', 'Money coming in', 'Ask', 'Email', 'Backups', 'Someone you help', 'Secure address', 'Encryption key']);
     expect(callsTo(f, 'GET', '/api/ready')[0].url).toContain(`origin=${encodeURIComponent(window.location.origin)}`);
+  });
+
+  it('has a This computer card that says not measured until there is data', async () => {
+    stubFetch({ '/api/ready': READY(row('address', 'done')), '/api/install/settings': {}, '/api/machine-check': { state: 'not_measured', rows: [] } });
+    wrapBook(<Ready />, {}, '/b/ours/settings/ready');
+    expect(await screen.findByRole('heading', { name: 'This computer' })).toBeInTheDocument();
+    expect(screen.getByText('Not measured on a computer like this yet.')).toBeInTheDocument();
   });
 
   it('Money coming in shows a bank that needs a sign-in, and its panel gives the step and opens Banks (issue 16)', async () => {
@@ -99,6 +106,9 @@ describe('Get Steward ready', () => {
     need = 0;
     await act(async () => { await r.qc.invalidateQueries({ queryKey: ['ready'] }); });
     const line = await screen.findByText('Nothing needs you.', { selector: '.ready__cheer' });
+    // The line says itself from an effect, which React runs after the commit findByText saw; flush it before looking
+    // at the polite region, or under load the region is read in between and is still empty.
+    await act(async () => {});
     expect(line).not.toHaveAttribute('role');          // said through the page's polite region (issue #51)
     expect(screen.getByTestId('live-said')).toHaveTextContent('Nothing needs you.');
     expect(screen.getAllByText('Nothing needs you.', { selector: 'p' })).toHaveLength(1);
@@ -170,5 +180,37 @@ describe('Get Steward ready, the Secure address row and passkeys (INS-22)', () =
     wrapBook(<Ready />, {}, '/b/ours/settings/ready');
     expect(await screen.findByText('1 needs you')).toBeInTheDocument();
     expect(get).not.toHaveBeenCalled();
+  });
+
+  it('calls the row Spare key on a window-made install and opens the spare key screen from it', async () => {
+    const spare = { ...row('key', 'needs', 'Not saved yet. It opens a backup if this computer is lost or Docker Desktop is reset.', { spare: true }), go: 'Save' };
+    const r = READY(row('address', 'done'));
+    stubFetch({ '/api/ready': { need: 1, rows: r.rows.map((x) => (x.key === 'key' ? spare : x)) }, '/api/install/settings': {} });
+    wrapBook(<Ready />, {}, '/b/ours/settings/ready');
+    const link = await screen.findByRole('link', { name: /Spare key/ });
+    expect(link).toHaveAttribute('href', '/b/ours/settings/spare-key');
+    expect(screen.queryByText('Encryption key')).toBeNull();
+  });
+
+  it('keeps Encryption key and its settings line on a hand install', async () => {
+    const line = { name: 'STEWARD_KEY_FILE', line: 'STEWARD_KEY_FILE=/run/secrets/steward_key', running: null, note: null, where: 'steward' as const };
+    const r = READY(row('address', 'done'));
+    stubFetch({ '/api/ready': { need: 0, rows: r.rows.map((x) => (x.key === 'key' ? row('key', 'optional', 'x', {}, [line]) : x)) }, '/api/install/settings': {} });
+    wrapBook(<Ready />, {}, '/b/ours/settings/ready');
+    fireEvent.click(await screen.findByRole('button', { name: /Encryption key/ }));
+    expect(screen.getByText('STEWARD_KEY_FILE=/run/secrets/steward_key')).toBeInTheDocument();
+    expect(screen.queryByText('Spare key')).toBeNull();
+  });
+
+  it("a window-made install says where Check again is, under This computer; a hand install doesn't", async () => {
+    const ask = (setup_window: boolean) => READY(row('address', 'done')).rows.map((r) => (r.key === 'ask' ? row('ask', 'optional', '', { url_set: false, setup_window }) : r));
+    stubFetch({ '/api/ready': { need: 0, rows: ask(true) }, '/api/install/settings': {}, '/api/machine-check': { state: 'not_measured', rows: [] } });
+    wrapBook(<Ready />, {}, '/b/ours/settings/ready');
+    expect(await screen.findByText("Check again from Steward's setup window.")).toBeInTheDocument();
+    cleanup();
+    stubFetch({ '/api/ready': { need: 0, rows: ask(false) }, '/api/install/settings': {}, '/api/machine-check': { state: 'not_measured', rows: [] } });
+    wrapBook(<Ready />, {}, '/b/ours/settings/ready');
+    await screen.findByRole('heading', { name: 'This computer' });
+    expect(screen.queryByText("Check again from Steward's setup window.")).toBeNull();
   });
 });

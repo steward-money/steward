@@ -7,7 +7,9 @@ keeper touches only a vault server.sh made: a folder holding its .e2e-vault mark
 nothing in the app imports it."""
 from __future__ import annotations
 
+import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -42,6 +44,8 @@ SEEDS = (
     ("uv", "run", "python", "web/e2e/seed_single.py"),
     ("uv", "run", "python", "web/e2e/seed_welcomed.py"),
 )
+# The fresh household for the first account's spec: migrated, and nobody in it.
+FRESH_SEEDS = (("uv", "run", "steward", "migrate"),)
 
 
 def check_vault(data: Path) -> None:
@@ -75,37 +79,40 @@ def snapshot(data: Path, snap: Path, day: str | None = None) -> None:
     (snap / SEEDED_DAY).write_text(day or clock.today().isoformat())
 
 
-def run_seeds(data: Path) -> None:
+def run_seeds(data: Path, seeds: tuple = SEEDS) -> None:
     env = {**os.environ, "STEWARD_DATA_DIR": str(data), "PYTHONPATH": str(ROOT)}
-    for cmd in SEEDS:
+    for cmd in seeds:
         subprocess.run(cmd, cwd=ROOT, env=env, check=True)
 
 
-def seed(data: Path, snap: Path) -> None:
+def seed(data: Path, snap: Path, seeds: tuple = SEEDS) -> None:
     """Seeds an empty vault (the key made) and snapshots it. The day is read before the first seed, so a seed that runs
     past midnight counts as the day it began, and the next restore seeds again."""
     check_vault(data)
     day = clock.today().isoformat()
     _clear_vault(data)
-    run_seeds(data)
+    if seeds is SEEDS:
+        run_seeds(data)
+    else:                      # the fresh household's (the demo's call stays the one the tests stand in for)
+        run_seeds(data, seeds)
     snapshot(data, snap, day)
 
 
-def restore(data: Path, snap: Path) -> None:
+def restore(data: Path, snap: Path, seeds: tuple = SEEDS) -> None:
     """Puts the snapshot back, or seeds afresh when the household's day is no longer the seed's. The server must be
     stopped: nothing may hold the databases open."""
     check_vault(data)
     seeded = snap / SEEDED_DAY
     if seeded.is_file() and seeded.read_text() != clock.today().isoformat():
-        seed(data, snap)
+        seed(data, snap, seeds)
         return
     _clear_vault(data)
     _copy_vault(snap, data)
 
 
 class Keeper:
-    def __init__(self, data: Path, snap: Path, app_port: int):
-        self.data, self.snap, self.app_port = data, snap, app_port
+    def __init__(self, data: Path, snap: Path, app_port: int, seeds: tuple = SEEDS):
+        self.data, self.snap, self.app_port, self.seeds = data, snap, app_port, seeds
         self.proc: subprocess.Popen | None = None
 
     def start(self) -> None:
@@ -126,7 +133,7 @@ class Keeper:
 
     def restore(self) -> None:
         self.stop()
-        restore(self.data, self.snap)
+        restore(self.data, self.snap, self.seeds)
         self.start()
 
     def _healthy(self) -> bool:
@@ -145,12 +152,36 @@ class Keeper:
         return False
 
 
-def serve(data: Path, snap: Path, app_port: int, control_port: int) -> None:
+def setup_link(data: Path) -> str:
+    """A new one-time setup link: runs `steward setup` against the vault and returns the token after the # in the link it
+    printed. Each run closes the link before it."""
     check_vault(data)
-    keeper = Keeper(data, snap, app_port)
+    out = subprocess.run(("uv", "run", "steward", "setup"), cwd=ROOT, env={**os.environ, "STEWARD_DATA_DIR": str(data)},
+                         check=True, capture_output=True, text=True).stdout
+    m = re.search(r"/setup#(\S+)", out)
+    if not m:
+        raise RuntimeError("steward setup printed no link")
+    return m[1]
+
+
+def serve(data: Path, snap: Path, app_port: int, control_port: int, seeds: tuple = SEEDS) -> None:
+    check_vault(data)
+    keeper = Keeper(data, snap, app_port, seeds)
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
+            if self.path == "/setup-link" and seeds is FRESH_SEEDS:
+                try:
+                    body = json.dumps({"token": setup_link(data)}).encode()
+                except Exception as e:  # noqa: BLE001 - the spec reports it
+                    self.send_error(500, type(e).__name__)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if self.path != "/restore":
                 self.send_error(404)
                 return
@@ -180,9 +211,10 @@ def serve(data: Path, snap: Path, app_port: int, control_port: int) -> None:
 
 if __name__ == "__main__":
     cmd, args = sys.argv[1], sys.argv[2:]
+    kind = FRESH_SEEDS if args[-1:] == ["fresh"] else SEEDS
     if cmd == "seed":
-        seed(Path(args[0]), Path(args[1]))
+        seed(Path(args[0]), Path(args[1]), kind)
     elif cmd == "serve":
-        serve(Path(args[0]), Path(args[1]), int(args[2]), int(args[3]))
+        serve(Path(args[0]), Path(args[1]), int(args[2]), int(args[3]), kind)
     else:
         raise SystemExit(f"vault_keeper: unknown command {cmd}")

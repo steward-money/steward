@@ -189,6 +189,8 @@ HASHES = {
     ("steward/auth/users.py", "create_user"): "a new account, with nothing to clear",
     ("steward/auth/users.py", "<module>"): "the dummy hash that keeps an unknown username's timing even",
     ("steward/books/service.py", "invite"): "an invite's own account, with a password nobody knows",
+    ("steward/auth/join_links.py", "claim"): "an invite link's own account, with a password nobody knows "
+                                             "(password_set False)",
 }
 
 

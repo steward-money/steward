@@ -1,0 +1,97 @@
+/* The setup window's page: the setup frame centred on the paper, one column. Every value is a token. */
+.manager-page { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: var(--s-6) var(--s-4); }
+.manager-page .setup-frame { width: 100%; max-width: 30rem; }
+.manager-found { margin: 0; padding-left: var(--s-5); font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: var(--fs-1); overflow-wrap: anywhere; }
+
+.manager-lead { margin: 0; font-family: var(--font-display); font-style: italic; font-size: var(--fs-3); color: var(--ink-muted); }
+.manager-small, .manager-muted { margin: 0; font-size: var(--fs-1); color: var(--ink-muted); }
+.manager-page .setup-frame__body > .btn { margin-top: var(--s-2); }
+
+/* The overview's timeline: a track with the line down it, an icon ring and a pill for each step. Written as it ends up
+   with no motion: the line full, no ring showing. The motion block below draws the line filling instead. */
+.manager-tl { position: relative; align-self: stretch; margin-top: var(--s-1); }
+.manager-tl::before { content: ""; position: absolute; left: 17px; top: 18px; bottom: 18px; width: 2px; border-radius: 1px; background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.manager-tl__fill { position: absolute; left: 17px; top: 18px; bottom: 18px; width: 2px; border-radius: 1px; background: var(--accent); }
+.manager-tl__list { list-style: none; margin: 0; padding: 0; display: grid; }
+.manager-tl__list li { display: grid; grid-template-columns: 36px 1fr auto; gap: var(--s-3); align-items: center; padding: 6px 0; position: relative; }
+.manager-tl__icon { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--accent) 12%, var(--bg)); position: relative; z-index: 1; box-shadow: 0 0 0 4px var(--bg); }
+.manager-tl__icon svg { width: 18px; height: 18px; stroke: var(--accent-text); fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.manager-tl__icon::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 2px solid var(--accent-text); opacity: 0; }
+.manager-tl__list b { font-size: var(--fs-2); font-weight: 600; line-height: 1.2; }
+.manager-tl__pill { font-size: var(--fs-1); font-weight: 600; color: var(--ink-muted); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-pill); padding: 2px var(--s-2); white-space: nowrap; }
+
+/* Starting Steward: one line for each step reached. The dots are drawn only with motion. */
+.manager-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); font-size: var(--fs-2); }
+.manager-lines li { display: flex; align-items: center; gap: var(--s-2); }
+.manager-mark { position: relative; width: 16px; height: 16px; flex: none; }
+.manager-mark svg { display: block; }
+.manager-dots { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; gap: 3px; }
+.manager-dots i { width: 3.5px; height: 3.5px; border-radius: 50%; background: var(--ink-muted); }
+.manager-error { margin: 0; }
+.manager-said { align-self: stretch; font-size: var(--fs-1); }
+.manager-said summary { cursor: pointer; color: var(--ink-muted); }
+.manager-said pre { margin: var(--s-2) 0 0; padding: var(--s-2) var(--s-3); max-height: 12rem; overflow: auto; background: var(--surface-2); border-radius: var(--r-m); white-space: pre-wrap; overflow-wrap: anywhere; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+
+.manager-line { margin: 0; display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-2); }
+.manager-line .manager-dots { position: relative; inset: auto; width: 16px; height: 16px; flex: none; display: flex; }
+.manager-ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.manager-ask p { margin: 0; flex-basis: 100%; }
+.manager-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-top: var(--s-2); }
+
+/* All the motion on these screens, and only when it is wanted: the overview's line fills down the timeline and each ring
+   pulses as it is reached (8 s), and the running line's dots breathe. */
+@media (prefers-reduced-motion: no-preference) {
+  .manager-tl__fill { bottom: auto; height: 0; animation: manager-fill 8s ease-in-out infinite; }
+  .manager-tl__icon { animation: manager-tint 8s infinite; }
+  .manager-tl__icon::after { animation: manager-ring 8s infinite; }
+  .manager-tl__list li:nth-child(2) .manager-tl__icon, .manager-tl__list li:nth-child(2) .manager-tl__icon::after { animation-delay: 0.9s; }
+  .manager-tl__list li:nth-child(3) .manager-tl__icon, .manager-tl__list li:nth-child(3) .manager-tl__icon::after { animation-delay: 1.8s; }
+  .manager-tl__list li:nth-child(4) .manager-tl__icon, .manager-tl__list li:nth-child(4) .manager-tl__icon::after { animation-delay: 2.7s; }
+  .manager-tl__list li:nth-child(5) .manager-tl__icon, .manager-tl__list li:nth-child(5) .manager-tl__icon::after { animation-delay: 3.6s; }
+  .manager-tl__list li:nth-child(6) .manager-tl__icon, .manager-tl__list li:nth-child(6) .manager-tl__icon::after { animation-delay: 4.5s; }
+  .manager-dots { display: flex; }
+  .manager-dots i { animation: manager-breathe 1.4s infinite; }
+  .manager-dots i:nth-child(2) { animation-delay: 0.2s; }
+  .manager-dots i:nth-child(3) { animation-delay: 0.4s; }
+  @keyframes manager-fill { 0% { height: 0; } 62%, 88% { height: calc(100% - 36px); } 100% { height: calc(100% - 36px); opacity: 0; } }
+  @keyframes manager-ring { 0% { opacity: 0.7; transform: scale(0.85); } 12% { opacity: 0; transform: scale(1.35); } 100% { opacity: 0; } }
+  @keyframes manager-tint {
+    0% { background: color-mix(in srgb, var(--accent) 12%, var(--bg)); }
+    6% { background: color-mix(in srgb, var(--accent) 26%, var(--bg)); }
+    20%, 100% { background: color-mix(in srgb, var(--accent) 12%, var(--bg)); }
+  }
+  @keyframes manager-breathe { 0%, 100% { opacity: 0.25; } 40% { opacity: 1; } }
+}
+
+/* After setup: the update notice and the switch for the daily check, and the line to copy once an update is done. */
+.manager-notice { display: grid; gap: var(--s-2); padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--r-m); background: var(--surface-2); }
+.manager-notice p { margin: 0; font-weight: 600; }
+.manager-notice .manager-actions { margin-top: 0; }
+.manager-switch { display: flex; align-items: flex-start; gap: var(--s-3); cursor: pointer; font-size: var(--fs-1); }
+.manager-switch input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--accent); flex: none; }
+.manager-switch span { display: grid; gap: 2px; }
+.manager-form { display: grid; gap: var(--s-3); }
+/* The Claude key's field: a text field masked where the browser can, so no browser offers to save it as a password. */
+.manager-masked { -webkit-text-security: disc; }
+.manager-show { display: flex; align-items: center; gap: var(--s-2); cursor: pointer; font-size: var(--fs-1); justify-self: start; }
+.manager-show input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); flex: none; }
+.manager-status { display: grid; gap: var(--s-2); }
+.manager-status:empty { display: none; }
+.manager-status:focus { outline: none; }
+.manager-status p { margin: 0; }
+.manager-sub { margin: 0; font-size: var(--fs-2); font-weight: 600; }
+.manager-copies { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); }
+.manager-copies li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2); }
+.manager-code { margin: 0; padding: var(--s-2) var(--s-3); overflow-x: auto; background: var(--surface-2); border-radius: var(--r-m); font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: var(--fs-1); }
+
+/* Phone access: the settings still missing, the code with its address, and the cards around them. */
+.manager-missing { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); font-size: var(--fs-2); }
+.manager-phone { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-4); }
+.manager-qr-hold { width: 176px; height: 176px; flex: none; }
+.manager-address { margin: 0; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: var(--fs-1); overflow-wrap: anywhere; }
+.manager-card { display: grid; gap: var(--s-2); padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--r-m); background: var(--surface-2); }
+.manager-card p { margin: 0; }
+
+/* Ask: what it takes, and the pairing code in the scene's display type. */
+.manager-takes { margin: 0; padding-left: var(--s-5); display: grid; gap: var(--s-1); font-size: var(--fs-2); }
+.manager-pair-code { margin: 0; font-family: var(--font-display); font-weight: 500; font-size: var(--fs-6); letter-spacing: 0.12em; }

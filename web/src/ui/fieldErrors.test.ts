@@ -5,7 +5,7 @@
 //   field__error look;
 // - a source that marks fields aria-invalid itself is listed, with what moves focus to them;
 // - a Field with an error sits in a <form> (the submit watcher focuses it), or in a form that saves as you go, listed
-//   here, where Field says the error politely.
+//   here, where Field says the error politely, or in a part of a form, listed here, whose every importer holds a <form>.
 import { describe, expect, it } from 'vitest';
 
 const SOURCES: Record<string, string> = Object.fromEntries(
@@ -29,6 +29,18 @@ const SAVES_AS_YOU_GO: Record<string, string> = {
   '/src/screens/Design.tsx': 'the design page shows the error style; it saves nothing',
 };
 
+/** Parts of a form: they render Fields with errors but leave the <form> to their caller. Every source that imports one
+ *  must hold a <form>, so the submit watcher still focuses the error. */
+const PART_OF_A_FORM: Record<string, string> = {
+  '/src/ui/NewPassword.tsx': 'the new-password pair; each caller sets it inside its own form',
+};
+
+/** Matches a static or lazy import of the source at `path` (by its file name, with or without the extension). */
+function importsOf(path: string): RegExp {
+  const base = path.split('/').pop()!.replace(/\.tsx?$/, '');
+  return new RegExp(`(?:from\\s+|import\\(\\s*)['"][^'"]*/${base}(?:\\.tsx?)?['"]`);
+}
+
 /** The opening tag that starts at `start` ("<Name ..."), read up to its closing ">" outside braces and strings. */
 function openingTag(src: string, start: number): string {
   let depth = 0;
@@ -44,7 +56,7 @@ function openingTag(src: string, start: number): string {
   return src.slice(start);
 }
 
-function problems(sources: Record<string, string>): { fieldsWithErrors: number; problems: string[] } {
+function problems(sources: Record<string, string>, parts: Record<string, string> = PART_OF_A_FORM): { fieldsWithErrors: number; problems: string[] } {
   const out: string[] = [];
   let fieldsWithErrors = 0;
   for (const [path, src] of Object.entries(sources)) {
@@ -57,7 +69,13 @@ function problems(sources: Record<string, string>): { fieldsWithErrors: number; 
     }
     const withError = [...src.matchAll(/<Field\b/g)].filter((m) => /\berror=/.test(openingTag(src, m.index!)));
     fieldsWithErrors += withError.length;
-    if (withError.length && !/<form\b/.test(src) && !(path in SAVES_AS_YOU_GO)) out.push(`${path}: a Field with an error in no <form>, and not listed as saving as you go`);
+    if (withError.length && !/<form\b/.test(src) && !(path in SAVES_AS_YOU_GO) && !(path in parts)) out.push(`${path}: a Field with an error in no <form>, and not listed as saving as you go`);
+  }
+  for (const part of Object.keys(parts)) {
+    const imports = importsOf(part);
+    const users = Object.keys(sources).filter((path) => path !== part && imports.test(sources[path]));
+    if (!users.length) out.push(`${part}: listed as part of a form, but nothing imports it`);
+    for (const path of users) if (!/<form\b/.test(sources[path])) out.push(`${path}: uses ${part}, a part of a form, with no <form>`);
   }
   return { fieldsWithErrors, problems: out };
 }
@@ -70,8 +88,8 @@ describe('field errors are heard (WEB-4)', () => {
   });
 
   it('the lists never go stale', () => {
-    for (const path of [...Object.keys(OWN_WIRING), ...Object.keys(SAVES_AS_YOU_GO)]) expect(SOURCES[path], path).toBeDefined();
-    for (const path of Object.keys(SAVES_AS_YOU_GO)) expect(SOURCES[path], path).toMatch(/<Field\b[^>]*\berror=/s);
+    for (const path of [...Object.keys(OWN_WIRING), ...Object.keys(SAVES_AS_YOU_GO), ...Object.keys(PART_OF_A_FORM)]) expect(SOURCES[path], path).toBeDefined();
+    for (const path of [...Object.keys(SAVES_AS_YOU_GO), ...Object.keys(PART_OF_A_FORM)]) expect(SOURCES[path], path).toMatch(/<Field\b[^>]*\berror=/s);
   });
 
   it('catches each shape it looks for', () => {
@@ -81,10 +99,25 @@ describe('field errors are heard (WEB-4)', () => {
       '/src/c.tsx': '<div><Field label="Name" error={e}><input /></Field></div>',
       '/src/d.tsx': '<form onSubmit={save}><Field label="Name"\n  error={e}><input /></Field></form>',
     };
-    expect(problems(planted).problems).toEqual([
+    expect(problems(planted, {}).problems).toEqual([
       '/src/a.tsx: an error drawn by hand; use Field, or FormError for the whole form',
       '/src/b.tsx: aria-invalid set by hand and not listed',
       '/src/c.tsx: a Field with an error in no <form>, and not listed as saving as you go',
     ]);
+  });
+
+  it('a part of a form passes only while every source that imports it holds a <form>', () => {
+    const part = { '/src/ui/Pair.tsx': 'a planted part' };
+    const pair = '<div><Field label="Code" error={e}><input /></Field></div>';
+    const inForm = "import { Pair } from '../ui/Pair';\n<form onSubmit={save}><Pair /></form>";
+    const bare = "import { Pair } from '../../ui/Pair';\n<div><Pair /></div>";
+    const lazy = "const Pair = lazy(() => import('../ui/Pair'));\n<div><Pair /></div>";
+    expect(problems({ '/src/ui/Pair.tsx': pair, '/src/a.tsx': inForm }, part).problems).toEqual([]);
+    expect(problems({ '/src/ui/Pair.tsx': pair, '/src/a.tsx': inForm, '/src/b/c.tsx': bare, '/src/d.tsx': lazy }, part).problems).toEqual([
+      '/src/b/c.tsx: uses /src/ui/Pair.tsx, a part of a form, with no <form>',
+      '/src/d.tsx: uses /src/ui/Pair.tsx, a part of a form, with no <form>',
+    ]);
+    expect(problems({ '/src/ui/Pair.tsx': pair }, part).problems).toEqual(['/src/ui/Pair.tsx: listed as part of a form, but nothing imports it']);
+    expect(problems({ '/src/ui/Pair.tsx': pair }, {}).problems).toEqual(['/src/ui/Pair.tsx: a Field with an error in no <form>, and not listed as saving as you go']);
   });
 });

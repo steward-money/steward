@@ -72,3 +72,26 @@ def test_a_known_number_spelled_out_in_words_is_found():
 def test_a_known_number_spelled_with_any_separator_is_found(text):
     hashes = hashes_for([("900-12-3456", False)], SALT)
     assert scan([("$.q", text)], SALT, hashes) == "$.q"
+
+
+def test_a_name_with_an_apostrophe_has_its_one_letter_pairs_as_forms_and_no_wider_windows():
+    from steward_boundary.fingerprint import identifier_forms
+    forms = identifier_forms("Ben O'Brien", name=True)
+    assert {"o brien", "obrien", "brien"} <= forms
+    assert not forms & {"ben obrien", "o ben", "benobrien"}
+
+
+@pytest.mark.parametrize("held, text", [("Ann C. Ash", "how much cash do we have?"), ("Lee P. Rice", "the price of gas"),
+                                         ("Jo A. Mount", "what amount did we pay"), ("Ann C. Ash", "Cash App fees")])
+def test_a_middle_initial_is_not_glued_to_the_next_name_part(held, text):
+    from steward_boundary.fingerprint import identifier_forms
+    forms = identifier_forms(held, name=True)
+    assert not forms & {"cash", "price", "amount", "c ash", "p rice", "a mount"}
+    hashes = hashes_for([(held, True)], SALT)
+    assert scan([("$.q", text)], SALT, hashes) is None
+
+
+@pytest.mark.parametrize("held", ["Ben O'Brien", "Ben O\u2019Brien"])
+def test_an_apostrophe_in_the_held_name_adds_the_pairs(held):
+    from steward_boundary.fingerprint import identifier_forms
+    assert {"o brien", "obrien"} <= identifier_forms(held, name=True)

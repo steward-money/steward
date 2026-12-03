@@ -1,3 +1,4 @@
+import { SetupWindowHelp } from '../../ui/SetupWindowHelp';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from '../../book/links';
 import { soundOn } from '../../lib/celebrations';
@@ -10,15 +11,16 @@ import { isSection, sectionPath } from '../../lib/profileSections';
 import { useWide } from '../../lib/useWide';
 import { Button } from '../../ui/Button';
 import { ChecklistRow } from '../../ui/ChecklistRow';
+import { MachineCheck } from '../../ui/machineCheck/MachineCheck';
 import { Shown } from '../../ui/Live';
 import { Notice } from '../../ui/Notice';
 import { Sheet } from '../../ui/Sheet';
 import { Skeleton } from '../../ui/Skeleton';
 import { AddBookSheet } from '../settings/AddBookSheet';
-import { useInstallSettings, useReady, type BootLine, type ReadyRow, type RowKey } from './api';
+import { useInstallSettings, useMachineCheck, useReady, type BootLine, type ReadyRow, type RowKey } from './api';
 import {
   IMPORT_FILE, LAN_GUIDE, LAN_GUIDE_LINK, LINK_BANK, NAME_IT, NEED, NOTHING_NEEDS, PASSKEY_AT_IP, PASSKEY_UNTRUSTED, STATUS_WORD, TITLES,
-  TRUST_ROOT,
+  CHECK_AGAIN_IN_WINDOW, SPARE_KEY, THIS_COMPUTER, TRUST_ROOT,
 } from './copy';
 import { BackupsPanel } from './BackupsPanel';
 import { EmailPanel } from './EmailPanel';
@@ -31,6 +33,7 @@ import './ready.css';
 export default function Ready() {
   const ready = useReady();
   const settings = useInstallSettings();
+  const machine = useMachineCheck();
   const wide = useWide();
   const [open, setOpen] = useState<RowKey | null>(null);
   const [adding, setAdding] = useState(false);
@@ -43,6 +46,7 @@ export default function Ready() {
   const block = usePasskeyBlock(ready.data?.rows.some((r) => r.key === 'address' && r.status === 'done') ?? false);
   const rows = ready.data?.rows.map((r): ReadyRow => (r.key === 'address' && block
     ? { ...r, status: 'needs', detail: block === 'certificate' ? PASSKEY_UNTRUSTED : PASSKEY_AT_IP } : r));
+  const windowMade = ready.data?.rows.some((r) => r.key === 'ask' && r.extra.setup_window === true) ?? false;
   const need = ready.data && ready.data.need + (block ? 1 : 0);
   useEffect(() => {
     if (need === undefined) return;
@@ -118,6 +122,9 @@ export default function Ready() {
               </div>
             );
           }
+          if (row.key === 'key' && row.extra.spare === true) {
+            return <div className="ready__item" key={row.key}><ChecklistRow {...common} title={SPARE_KEY} to="/settings/spare-key" /></div>;
+          }
           const isOpen = open === row.key;
           const body = isOpen ? panel(row) : null;
           return (
@@ -129,6 +136,7 @@ export default function Ready() {
           );
         })}
       </div>
+      {machine.data && <div className="card ready__computer"><h3>{THIS_COMPUTER}</h3><MachineCheck data={machine.data} />{windowMade && <><p>{CHECK_AGAIN_IN_WINDOW}</p><SetupWindowHelp /></>}</div>}
       {settings.data?.general ? <StewardSettings s={settings.data.general} /> : settings.isPending && <div className="card"><Skeleton lines={3} /></div>}
       {adding && <AddBookSheet onClose={() => setAdding(false)} />}
     </div>

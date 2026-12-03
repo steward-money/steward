@@ -5,7 +5,7 @@ the stranger. Five wrong in 15 minutes lock password sign-in for that account on
 by the account. Any lock answers exactly as a wrong password does (api/auth.py), so none shows that a username
 exists.
 
-A device is a random id in a cookie the sign-in page sets (cookies.device_name), signed with a key derived from
+A device is a random id in a cookie the sign-in page sets (cookies.device_name_for), signed with a key derived from
 steward.key, so a made-up id is no device and a restart keeps the ids. Ids cost nothing to get, so only a device that
 has signed in to an account is trusted with its own count for it: a known device. A sign-in, by password or passkey,
 writes a note for that account into the device's cookie, under the same signature. The note covers the account's
@@ -134,8 +134,7 @@ class Device:
 
 
 def _card(request: Request) -> Card | None:
-    st = request.app.state
-    return st.device_keys.read(request.cookies.get(cookies.device_name(st.settings.base_url)))
+    return request.app.state.device_keys.read(request.cookies.get(cookies.device_name_for(request)))
 
 
 def identify(request: Request, user: User | None) -> Device:
@@ -153,8 +152,7 @@ def identify(request: Request, user: User | None) -> Device:
 
 
 def _set(request: Request, response: Response, value: str) -> None:
-    response.set_cookie(cookies.device_name(request.app.state.settings.base_url), value,
-                        max_age=COOKIE_DAYS * 86400, **cookies.FLAGS)
+    response.set_cookie(cookies.device_name_for(request), value, max_age=COOKIE_DAYS * 86400, **cookies.FLAGS)
 
 
 def give_cookie(request: Request, response: Response, device: Device) -> None:

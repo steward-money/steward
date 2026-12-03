@@ -12,7 +12,7 @@ test('look around from the welcome replay, with the ribbon everywhere and Ask of
   await youMenu(page);
   await page.getByRole('link', { name: 'Help' }).click();
   await page.getByRole('link', { name: 'See the welcome again' }).click();
-  await page.getByRole('button', { name: 'Look around with a sample household first' }).click();
+  await page.getByRole('button', { name: 'Look around first' }).click();
   await expect(page).toHaveURL(/\/b\/sample$/);
   for (const path of ['', '/spending', '/plan', '/transactions', '/review', '/settings']) {
     await page.goto(`/b/sample${path}`);

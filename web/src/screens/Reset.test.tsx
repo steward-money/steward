@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CHANGE_PASSWORD, FORGOT, NEW_PASSWORD, PASSWORD_CHANGED, RESET_LINK_GONE, RESET_NO_LINK } from '../lib/copy';
+import { CHANGE_PASSWORD, FORGOT, NEW_PASSWORD, NEW_PASSWORD_AGAIN, NO_MATCH, PASSWORD_CHANGED, RESET_LINK_GONE, RESET_NO_LINK } from '../lib/copy';
 import { callsTo, reply, stubFetch } from '../test-utils';
 import Reset from './Reset';
 
@@ -45,6 +45,7 @@ describe('the reset page (#19)', () => {
     const f = stubFetch({ 'POST /api/auth/reset': () => reply({ error: RESET_LINK_GONE, gone: true }, 400) });
     open('/reset?token=old');
     fireEvent.change(screen.getByLabelText(NEW_PASSWORD), { target: { value: 'a-long-new-password-1' } });
+    fireEvent.change(screen.getByLabelText(NEW_PASSWORD_AGAIN), { target: { value: 'a-long-new-password-1' } });
     fireEvent.click(screen.getByRole('button', { name: CHANGE_PASSWORD }));
     expect(await screen.findByText(RESET_LINK_GONE)).toBeInTheDocument();
     expect(screen.queryByLabelText(NEW_PASSWORD)).toBeNull();
@@ -53,19 +54,35 @@ describe('the reset page (#19)', () => {
   });
 
   it('a weak password keeps the form and its words', async () => {
-    stubFetch({ 'POST /api/auth/reset': () => reply({ error: 'Use at least 12 characters.' }, 400) });
+    stubFetch({ 'POST /api/auth/reset': () => reply({ error: 'Use at least 12 characters.', field: 'password' }, 400) });
     open('/reset?token=good');
     fireEvent.change(screen.getByLabelText(NEW_PASSWORD), { target: { value: 'short' } });
+    fireEvent.change(screen.getByLabelText(NEW_PASSWORD_AGAIN), { target: { value: 'short' } });
     fireEvent.click(screen.getByRole('button', { name: CHANGE_PASSWORD }));
     expect(await screen.findByText('Use at least 12 characters.')).toBeInTheDocument();
     expect(screen.getByLabelText(NEW_PASSWORD)).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: FORGOT })).toBeNull();
   });
 
+  it('asks for the new password twice and refuses a mismatch without sending', async () => {
+    const f = stubFetch({ 'POST /api/auth/reset': { user: { id: 1 } }, 'POST /api/password-check': { common: false } });
+    open('/reset?token=good');
+    fireEvent.change(screen.getByLabelText(NEW_PASSWORD), { target: { value: 'a-long-new-password-1' } });
+    fireEvent.change(screen.getByLabelText(NEW_PASSWORD_AGAIN), { target: { value: 'a-long-new-password-2' } });
+    fireEvent.click(screen.getByRole('button', { name: CHANGE_PASSWORD }));
+    expect(await screen.findByText(NO_MATCH)).toBeInTheDocument();
+    expect(callsTo(f, 'POST', '/api/auth/reset')).toHaveLength(0);
+    fireEvent.change(screen.getByLabelText(NEW_PASSWORD_AGAIN), { target: { value: 'a-long-new-password-1' } });
+    fireEvent.click(screen.getByRole('button', { name: CHANGE_PASSWORD }));
+    expect(await screen.findByText(PASSWORD_CHANGED)).toBeInTheDocument();
+    expect(callsTo(f, 'POST', '/api/auth/reset')[0].body).toEqual({ token: 'good', password: 'a-long-new-password-1' });
+  });
+
   it('a good link changes the password', async () => {
     stubFetch({ 'POST /api/auth/reset': { user: { id: 1 } } });
     open('/reset?token=good');
     fireEvent.change(screen.getByLabelText(NEW_PASSWORD), { target: { value: 'a-long-new-password-1' } });
+    fireEvent.change(screen.getByLabelText(NEW_PASSWORD_AGAIN), { target: { value: 'a-long-new-password-1' } });
     fireEvent.click(screen.getByRole('button', { name: CHANGE_PASSWORD }));
     expect(await screen.findByText(PASSWORD_CHANGED)).toBeInTheDocument();
   });

@@ -1,15 +1,15 @@
 // Calls only Profile makes. Every write answers with an Undo token (P26); a rename has none (P32).
 import { useQuery } from '@tanstack/react-query';
 import { api, del, json, patch, put } from '../../api/client';
+import { postFact } from '../../api/facts';
 import type { Child, ChildInput, Person } from '../../api/household';
 import type { Account } from '../../api/types';
 
 export const savedNote = (name: string) => `Saved by ${name}`;
 
 /** POST /api/facts: one dated fact (facts keep their history). Resolves with the Undo token. */
-export async function saveFact(key: string, value: string, note: string | null = null): Promise<string | null> {
-  const r = await api<{ undo: string | null }>('/api/facts', json({ key, value, note }));
-  return r.undo;
+export async function saveFact(fact: string, value: string, note: string | null = null): Promise<string | null> {
+  return (await postFact(fact, value, note)).undo;
 }
 
 type WithUndo<T> = T & { undo: string | null };

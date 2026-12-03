@@ -10,7 +10,9 @@ from steward.advisor.state import chat_on
 from steward import deps
 from steward.api.body import bad, json_object, one_of, text
 from steward.auth import reset
+from steward.auth.join_links import open_rows
 from steward.auth.ratelimit import INVITE_ACCEPT, limit
+from steward.auth.users import can_reset
 from steward.books.owners import owner_options
 from steward.books.registry import BookInfo, BookUnavailable, household_book_id
 from steward.books.sample import SAMPLE_FAILED, SampleMissing, SampleTaken, make_sample, remove_sample, restore_sample
@@ -68,9 +70,13 @@ def books_for(request: Request, ddb: Session, user_id: int) -> list[dict]:
             for info, role, welcome, install in infos]
 
 
-def _member_out(u: User, role: str, *, email: bool = True) -> dict:
+def _member_out(u: User, role: str, *, email: bool = True, can_invite_again: bool | None = None) -> dict:
+    """`email` and `can_invite_again` are for a manager's view; the second says whether this manager may invite the
+    person again by a link (users.can_reset, a password reset's rule)."""
     out = {"user_id": u.id, "username": u.username, "display_name": u.display_name, "role": role}
-    return out | {"email": u.email} if email else out
+    if email:
+        out["email"] = u.email
+    return out if can_invite_again is None else out | {"can_invite_again": can_invite_again}
 
 
 @router.get("")
@@ -164,8 +170,9 @@ def members(ctx: BookContext = Depends(open_book), ddb: Session = Depends(direct
                        .where(Membership.book_id == ctx.book.id).order_by(User.id)).all()
     if ctx.role != "manager":   # a viewer sees who is in the book; emails and invites are for its managers
         return {"members": [_member_out(u, role, email=False) for u, role in rows]}
-    # managers also see who has not joined yet, as "Invited" rows only
-    return {"members": [_member_out(u, role) for u, role in rows] + pending_rows(ddb, ctx.book.id)}
+    # managers also see who has not joined yet, as "Invited" rows: emailed invites, then open invite links
+    return {"members": [_member_out(u, role, can_invite_again=can_reset(ddb, ctx.user_id, u.id)) for u, role in rows]
+            + pending_rows(ddb, ctx.book.id) + open_rows(ddb, ctx.book.id, now())}
 
 
 @book_router.post("/members", status_code=201, dependencies=[Depends(real_book_only)])

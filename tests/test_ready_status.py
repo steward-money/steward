@@ -146,6 +146,40 @@ def test_address_row_states(base, scheme, origin, status, names):
         assert row.lines[0].line == f"STEWARD_BASE_URL={origin}" and row.lines[0].running == base
 
 
+TAILNET = "https://steward.tail1234.ts.net"
+
+
+@pytest.mark.parametrize("origin", ["http://localhost:8420", "http://127.0.0.1:8420"])
+def test_the_pc_at_localhost_is_fine_when_the_address_is_the_tailnet(origin):
+    """Simple install project 5: with phone access on, the base URL is the tailnet name and the PC keeps opening
+    Steward at localhost, where nothing needs changing."""
+    row = r.address_row(base_url=TAILNET, trusted_proxies="127.0.0.1,::1", scheme="http", origin=origin,
+                        peer="127.0.0.1", local=True)
+    assert row == r.Row("address", "done", f"Steward is at {TAILNET}. This computer opens it at {origin}.", None)
+
+
+@pytest.mark.parametrize("origin, local", [
+    ("https://other.tail1234.ts.net", True),      # an https origin that isn't the base
+    ("http://localhost:8420", False),             # localhost's name through a proxy, or a page's say-so alone
+    ("http://localhost.evil.example:8420", True),
+    ("http://nas.lan:8420", True)])
+def test_another_origin_still_needs_the_address_changed(origin, local):
+    row = r.address_row(base_url=TAILNET, trusted_proxies="127.0.0.1,::1", scheme="http", origin=origin,
+                        peer="127.0.0.1", local=local)
+    assert row.status == "needs" and "This computer opens it" not in row.detail
+
+
+def test_the_route_says_the_pc_at_localhost_is_fine(settings, books, ddb, ours, monkeypatch):
+    from steward.app import create_app
+    from steward.settings import Settings
+    monkeypatch.setenv("STEWARD_BASE_URL", TAILNET)
+    make_person(ddb, "alex", [(ours.id, "manager")])
+    with TestClient(create_app(Settings(_env_file=None), books), base_url="https://localhost:8420") as c:
+        login(c, "alex")
+        rows = c.get("/api/b/ours/ready", params={"origin": "http://localhost:8420"}).json()["rows"]
+        assert rows[6]["status"] == "done" and rows[6]["detail"].endswith("This computer opens it at http://localhost:8420.")
+
+
 def test_key_row_states(tmp_path):
     dev = lambda d: (lambda p: SimpleNamespace(st_dev=d(p)))
     same = r.key_row(key_file=None, key_path=tmp_path / "steward.key", data_dir=tmp_path, stat=dev(lambda p: 1))
@@ -195,3 +229,82 @@ def test_check_again_answers_from_the_running_process(app, books, ddb, ours, cli
         row = c.get("/api/b/ours/ready", params={"origin": "https://nas.tail1234.ts.net"},
                     headers={"Cookie": f"{COOKIE}={token}"}).json()["rows"][6]
         assert row["lines"][0]["line"].endswith(",testclient")             # request.client.host
+
+
+def test_a_window_made_install_points_ask_at_the_window():
+    r_ = r.ask_row(url=None, paired=False, reachable=None, state=None, chat_on=False, setup_window=True)
+    assert (r_.status, r_.detail, r_.lines) == ("optional", "Add Ask from Steward's setup window.", ())
+    assert r_.extra["setup_window"] is True
+
+
+def test_a_hand_install_keeps_its_settings_line():
+    r_ = r.ask_row(url=None, paired=False, reachable=None, state=None, chat_on=False)
+    assert r_.detail == "Not set up." and [l.name for l in r_.lines] == ["STEWARD_GATEWAY_URL"]
+    assert r_.extra["setup_window"] is False
+
+
+def test_a_gateway_without_a_key_names_the_window_and_shows_no_key_line():
+    kw = dict(url="http://gw:8430", paired=True, reachable=None, state="not_set_up", chat_on=True)
+    w = r.ask_row(**kw, setup_window=True)
+    assert (w.status, w.go, w.lines) == ("needs", "Check again", ())
+    assert w.detail == "The gateway has no Claude key. Add it in Steward's setup window."
+    assert r.ask_row(**kw).lines and r.ask_row(**kw).detail == "The gateway has no Claude key."
+
+
+def test_backups_inside_docker_need_the_person_on_a_window_made_install():
+    kw = dict(at="03:00", newest=NOW - timedelta(hours=3), now=NOW, folder="/data/backups")
+    r_ = r.backups_row(last={"ok": True, "ping_ok": None}, inside_docker=True, **kw)
+    assert (r_.status, r_.detail) == (
+        "needs", "Copies are kept inside Docker, beside your books. Choose a folder in Steward's setup window.")
+    assert r_.extra == {"dir": "/data/backups", "setup_window": True}
+
+
+def test_a_failed_backup_is_still_said_first():
+    kw = dict(at="03:00", newest=NOW - timedelta(hours=3), now=NOW, folder="/data/backups", inside_docker=True)
+    assert r.backups_row(last={"ok": False, "ping_ok": None}, **kw).detail == "The last backup didn't work."
+
+
+def test_a_hand_install_with_copies_in_its_data_folder_reads_as_before():
+    r_ = r.backups_row(at="03:00", last={"ok": True, "ping_ok": None}, newest=NOW - timedelta(hours=3), now=NOW,
+                       folder="/data/backups")
+    assert r_.status == "done" and "setup_window" not in r_.extra
+
+
+def test_a_skipped_spare_key_needs_the_person_until_it_has_been_shown_once():
+    shown = datetime(2026, 10, 29, 20, 0, tzinfo=timezone.utc)
+    needs, done = r.spare_key_row(None, TODAY), r.spare_key_row(shown, TODAY)
+    assert (needs.status, needs.go, needs.detail, needs.extra) == ("needs", "Save", r.SPARE_NOT_SAVED, {"spare": True})
+    assert (done.status, done.go, done.detail) == ("done", "Show again", "Saved Oct 29.")
+
+
+def test_a_window_made_address_row_carries_no_settings_line():
+    row = r.address_row(base_url="http://localhost:8420", trusted_proxies="", scheme="https",
+                        origin="https://nas.example.ts.net", peer="1.2.3.4", setup_window=True)
+    assert row.status == "needs" and row.lines == () and row.extra == {"setup_window": True}
+
+
+def _window_client(settings, books, ours, ddb, shown=False):
+    from steward.app import create_app
+    make_person(ddb, "pat", [(ours.id, "manager")])
+    app = create_app(settings.model_copy(update={"setup_window": True}), books)
+    c = TestClient(app, base_url="https://nas.tail1234.ts.net")
+    c.__enter__()
+    login(c, "pat")
+    return c
+
+
+def test_a_window_made_install_never_shows_a_settings_file_line(settings, books, ours, ddb):
+    import json
+    c = _window_client(settings, books, ours, ddb)
+    rows = c.get("/api/b/ours/ready", params={"origin": "http://localhost:8420"}).json()["rows"]
+    assert all(x["lines"] == [] for x in rows if x["key"] in ("key", "address", "backups"))
+    assert "STEWARD_KEY_FILE" not in json.dumps(rows) and ".env" not in json.dumps(rows)
+    assert rows[7]["extra"] == {"spare": True} and rows[7]["status"] == "needs"
+    assert rows[4]["extra"]["setup_window"] is True        # backup_dir unset: copies are inside Docker
+
+
+def test_a_hand_install_keeps_its_key_row_and_its_lines(client, ddb, ours):
+    make_person(ddb, "pat", [(ours.id, "manager")])
+    login(client, "pat")
+    rows = client.get("/api/b/ours/ready").json()["rows"]
+    assert rows[7]["lines"] and "spare" not in rows[7]["extra"]

@@ -10,7 +10,7 @@ export type HomeForm = { value: string; balance: string; rate: string; payment: 
 export type HomeErrors = Partial<Record<'value' | 'balance' | 'rate' | 'payment' | 'payoff', string>>;
 /** hasAccount: an active mortgage account exists; balanceCents: what it owes (positive), when it has a balance. */
 export type Mortgage = { hasAccount: boolean; balanceCents: number | null };
-export type HomeSave = { facts: { key: string; value: string }[]; newMortgageCents: number | null };
+export type HomeSave = { facts: { fact: string; value: string }[]; newMortgageCents: number | null };
 
 export const ym = (m: Month): string => payoffYmd(m).slice(0, 7);
 
@@ -81,7 +81,7 @@ export function parseHome(form: HomeForm, mortgage: Mortgage, from: Month): Home
   if (value === null) errors.value = VALUE_NEEDED;
   const typed = [form.balance, form.rate, form.payment].some((t) => t.trim() !== '') || (form.overriding && form.payoff !== '');
   if (!mortgage.hasAccount && !typed) {
-    return value === null ? { errors } : { facts: [{ key: 'home.value_cents', value: String(value) }], newMortgageCents: null };
+    return value === null ? { errors } : { facts: [{ fact: 'home.value_cents', value: String(value) }], newMortgageCents: null };
   }
   let balance = mortgage.balanceCents;
   if (balance === null && (form.balance.trim() !== '' || !mortgage.hasAccount || !form.overriding)) {
@@ -108,8 +108,8 @@ export function parseHome(form: HomeForm, mortgage: Mortgage, from: Month): Home
     else payoffYm = calc.kind === 'months' ? ym(calc) : ym(from);
   }
   if (Object.keys(errors).length > 0 || value === null || payment === null || payoffYm === null) return { errors };
-  const facts = [{ key: 'home.value_cents', value: String(value) }];
-  if (rateBp !== null) facts.push({ key: 'mortgage.rate_bp', value: rateBp });
-  facts.push({ key: 'mortgage.payment_cents', value: String(payment) }, { key: 'mortgage.payoff_date', value: `${payoffYm}-01` });
+  const facts = [{ fact: 'home.value_cents', value: String(value) }];
+  if (rateBp !== null) facts.push({ fact: 'mortgage.rate_bp', value: rateBp });
+  facts.push({ fact: 'mortgage.payment_cents', value: String(payment) }, { fact: 'mortgage.payoff_date', value: `${payoffYm}-01` });
   return { facts, newMortgageCents: mortgage.hasAccount ? null : balance };
 }

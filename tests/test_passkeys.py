@@ -388,3 +388,67 @@ def test_reset_other_removes_their_passkeys(client, ddb, ours):
     assert r.status_code == 204
     ddb.rollback()
     assert [p.credential_id for p in ddb.scalars(select(Passkey))] == [b"jr-key"]
+
+
+# Simple install project 5: a passkey binds to the base URL's host, so it is offered and made only there. The PC at
+# localhost, once the address is the tailnet name, signs in with its password and still lists its passkeys.
+@pytest.mark.parametrize("base, host, here", [
+    ("https://steward.tail1234.ts.net", "steward.tail1234.ts.net", True),
+    ("https://steward.tail1234.ts.net", "localhost:8420", False),
+    ("https://steward.tail1234.ts.net", "127.0.0.1:8420", False),
+    ("http://localhost:8420", "localhost:8420", True),
+    ("http://localhost:8420", "127.0.0.1:8420", False)])
+def test_passkeys_are_offered_only_at_the_address_they_bind_to(settings, books, ddb, monkeypatch, base, host, here):
+    from fastapi.testclient import TestClient
+    from steward.app import create_app
+    from steward.settings import Settings
+    monkeypatch.setenv("STEWARD_BASE_URL", base)
+    not_here = {"error": f"Passkeys work at {base}, on the device that will use them.", "code": "not_here"}
+    # https:// so the client's jar sends the Secure cookies back; only the Host header decides
+    with TestClient(create_app(Settings(_env_file=None), books), base_url=f"https://{host}") as c:
+        assert c.get("/api/auth/passkeys/here").json() == {"here": here, "address": base}    # no sign-in needed
+        r = c.post("/api/auth/passkeys/login/options")
+        assert r.status_code == 200 if here else (r.status_code, r.json()) == (409, not_here)
+        login(c, ddb)
+        # away from the passkey host the refusal comes before the password is read, so a wrong one isn't charged
+        r = c.post("/api/auth/passkeys/register/options", json=PW if here else {"current_password": "wrong-one"})
+        assert r.status_code == 200 if here else (r.status_code, r.json()) == (409, not_here)
+        assert c.get("/api/auth/passkeys").status_code == 200                                 # listing works anywhere
+
+
+# The verify routes hold the same rule as the options routes: a challenge minted at the passkey host can't be
+# finished from another address, and the refusal leaves the challenge, the options budget and the cookies alone.
+def test_verify_at_another_address_is_not_here_and_spends_nothing(settings, books, ddb, monkeypatch):
+    from fastapi.testclient import TestClient
+    from steward.app import create_app
+    from steward.auth.ratelimit import PASSKEY_OPTIONS
+    from steward.settings import Settings
+    base = "https://steward.tail1234.ts.net"
+    monkeypatch.setenv("STEWARD_BASE_URL", base)
+    not_here = {"error": f"Passkeys work at {base}, on the device that will use them.", "code": "not_here"}
+    app = create_app(Settings(_env_file=None), books)
+    with TestClient(app, base_url=base) as c, TestClient(app, base_url="https://localhost:8420") as w:
+        login(c, ddb)
+        assert w.post("/api/auth/login", json={"username": "jr", "password": "pw-one-two-3"}).status_code == 200
+        cid = c.post("/api/auth/passkeys/register/options", json=PW).json()["challenge_id"]
+        _fake_verified_registration(monkeypatch)
+        reg = {"challenge_id": cid, "credential": {"id": "ZmFrZQ", "rawId": "ZmFrZQ"}, "label": "p"}
+        r = w.post("/api/auth/passkeys/register/verify", json=reg)      # signed in at localhost, challenge from the tailnet
+        assert (r.status_code, r.json()) == (409, not_here)
+        assert c.post("/api/auth/passkeys/register/verify", json=reg).status_code == 201   # challenge still good
+        c.post("/api/auth/logout")
+        lid = c.post("/api/auth/passkeys/login/options").json()["challenge_id"]
+        monkeypatch.setattr(pk, "verify_authentication", lambda rp, credential, challenge, passkey: 1)
+        raw_id = pk.bytes_to_base64url(b"cred-1")
+        log_in = {"challenge_id": lid, "credential": {"id": raw_id, "rawId": raw_id}}
+        c.cookies.clear()
+        w.cookies.clear()
+        r = w.post("/api/auth/passkeys/login/verify", json=log_in)
+        assert (r.status_code, r.json()) == (409, not_here)
+        assert "set-cookie" not in r.headers and not w.cookies
+        r = c.post("/api/auth/passkeys/login/verify", json=log_in)
+        assert r.status_code == 200 and c.get("/api/auth/me").status_code == 200
+        # tries away from the passkey host don't use up the options budget
+        for _ in range(PASSKEY_OPTIONS.tries + 2):
+            assert w.post("/api/auth/passkeys/login/options").status_code == 409
+        assert c.post("/api/auth/passkeys/login/options").status_code == 200

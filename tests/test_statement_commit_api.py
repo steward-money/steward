@@ -29,6 +29,7 @@ def _ready(app, client, db, sid_name="Statement_0326.pdf", which="chase_card", v
     return sid
 
 
+@pytest.mark.confined_child
 def test_a_statement_imports_its_rows_page_period_check_and_closing_balance(app, jr, db):
     answering(app, StandIn())
     card = make_account(db, "Mom's card", type="credit")
@@ -52,6 +53,7 @@ def test_a_statement_imports_its_rows_page_period_check_and_closing_balance(app,
     assert all(t.amount_cents < 0 for t in purchases)
 
 
+@pytest.mark.confined_child
 def test_an_existing_balance_is_kept_and_said(app, jr, db):
     answering(app, StandIn())
     card = make_account(db, "Mom's card", type="credit")
@@ -69,6 +71,7 @@ def test_an_existing_balance_is_kept_and_said(app, jr, db):
     assert db.get(BalanceSnapshot, (card.id, truth.period[1])).balance_cents == -12345
 
 
+@pytest.mark.confined_child
 def test_a_csv_and_a_statement_of_the_same_month_see_each_other(app, jr, db):
     answering(app, StandIn())
     card = make_account(db, "Mom's card", type="credit")
@@ -87,6 +90,7 @@ def _deli(truth):
     return deli, date.fromisoformat(deli["date"]), deli["description"].split()[0]
 
 
+@pytest.mark.confined_child
 def test_the_widened_looks_the_same_for_statement_rows(app, jr, db):
     answering(app, StandIn())
     card = make_account(db, "Mom's card", type="credit")
@@ -100,6 +104,7 @@ def test_the_widened_looks_the_same_for_statement_rows(app, jr, db):
     assert len(same) == 1 and same[0]["match"]["description"] == f"{first} SOMETHING ELSE"
 
 
+@pytest.mark.confined_child
 def test_a_different_first_word_within_three_days_is_not_looks_the_same(app, jr, db):
     answering(app, StandIn())
     card = make_account(db, "Mom's card", type="credit")
@@ -111,6 +116,7 @@ def test_a_different_first_word_within_three_days_is_not_looks_the_same(app, jr,
     assert not [s for s in p["look"]["same"] if s["description"] == deli["description"]]
 
 
+@pytest.mark.confined_child
 def test_the_same_statement_twice_is_all_already(app, jr, db):
     answering(app, StandIn())
     card = make_account(db, "Mom's card", type="credit")
@@ -128,6 +134,7 @@ def test_the_same_statement_twice_is_all_already(app, jr, db):
     assert line["imported_before"] == "2026-10-30"
 
 
+@pytest.mark.confined_child
 def test_a_row_edit_after_the_preview_is_a_409(app, jr, db):
     answering(app, StandIn(answer=lambda sent, hint: pdf("chase_checking")[1].layout))
     acct = make_account(db, "Checking", type="checking")
@@ -142,6 +149,7 @@ def test_a_row_edit_after_the_preview_is_a_409(app, jr, db):
     assert r.status_code == 409 and "preview" in r.json()
 
 
+@pytest.mark.confined_child
 def test_import_anyway_marks_the_batch_and_came_from(app, jr, db):
     answering(app, StandIn(answer=lambda sent, hint: pdf("chase_checking")[1].layout))
     acct = make_account(db, "Checking", type="checking")
@@ -161,6 +169,7 @@ def test_import_anyway_marks_the_batch_and_came_from(app, jr, db):
     assert came["page"] in (1, 2)
 
 
+@pytest.mark.confined_child
 def test_past_imports_tags_a_statement_with_its_period_and_check(app, jr, db):
     answering(app, StandIn())
     card = make_account(db, "Mom's card", type="credit")
@@ -210,6 +219,7 @@ def test_an_oversized_account_id_is_refused_not_a_traceback(app, jr, db):
     assert (r.status_code, r.json()) == (422, {"error": "These files aren't ready yet."})
 
 
+@pytest.mark.confined_child
 @pytest.mark.parametrize("change", ["edit", "forget"])
 def test_a_statement_changed_during_the_model_call_is_a_409_and_imports_nothing(app, jr, db, monkeypatch, change):
     from steward.api import imports as api
@@ -238,6 +248,7 @@ def test_a_statement_changed_during_the_model_call_is_a_409_and_imports_nothing(
     assert db.get(StatementStage, sid) is not None
 
 
+@pytest.mark.confined_child
 def test_undo_removes_the_rows_and_the_balance_it_wrote_unless_changed(app, jr, db):
     answering(app, StandIn())
     card = make_account(db, "Mom's card", type="credit")
@@ -260,6 +271,7 @@ def test_undo_removes_the_rows_and_the_balance_it_wrote_unless_changed(app, jr, 
     assert kept == ["The Mar 31 balance was changed since, so it stays."]
 
 
+@pytest.mark.confined_child
 def test_a_parent_book_records_one_import_per_statement(app, client, ddb, margaret, mdb):
     from steward.db.models import ChangeRecord
     login(client, "jr")
@@ -275,6 +287,7 @@ def test_a_parent_book_records_one_import_per_statement(app, client, ddb, margar
     assert [c.action for c in mdb.scalars(select(ChangeRecord))].count("import.add") == 1
 
 
+@pytest.mark.confined_child
 def test_the_model_is_asked_once_for_the_whole_batch(app, jr, db):
     from steward.services.categorize import INLINE_ROWS
 
@@ -300,6 +313,7 @@ def test_the_model_is_asked_once_for_the_whole_batch(app, jr, db):
     assert 0 < asked <= INLINE_ROWS
 
 
+@pytest.mark.confined_child
 def test_a_failure_in_the_third_statement_leaves_nothing(app, jr, db, monkeypatch):
     from steward.api import imports as api
     answering(app, StandIn())

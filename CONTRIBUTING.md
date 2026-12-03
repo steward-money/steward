@@ -13,6 +13,8 @@ Thank you for helping. This page covers how to run Steward's code and tests, wha
 
 Report a security problem through [SECURITY.md](SECURITY.md), never in a public issue.
 
+The maintainers' review checklist (`REVIEW.md`) and the steps Claude Code runs before a commit (`.claude/skills/verify/SKILL.md`) stay in the private tree and are not exported. The commands they use are the ones on this page.
+
 ## Development
 
 ```
@@ -20,6 +22,8 @@ uv sync
 uv run pytest tests/test_setasides_api.py      # the tests for what you changed: serial is fastest for a few files
 uv run pytest -n auto --dist loadfile          # the whole suite on half the cores
 ```
+
+The CI workflow runs only on the `steward-money/steward` repository (`github.repository == 'steward-money/steward'`). On any other fork or mirror it does not run, so run the whole suite yourself once before a pull request.
 
 Test what a change can affect: the changed module's tests and its callers' tests while you work, then the whole suite in parallel once before a pull request, or when shared code changes (Spending, the Plan's inputs, the engine, the database models and migrations). Starting the workers costs a few seconds, so `-n auto` only pays off for a large run. `-n auto` takes half the cores (`tests/conftest.py`), and `--dist loadfile` keeps a file's tests on one worker. Every test fails after 120 s (perf budgets and model evals after 15 minutes) rather than hang. Perf tests (`-m perf`) measure time and run serially, without `-n`. No test reaches a real Ollama: every gateway a test builds gets a stand-in title model and categorizer (`tests/conftest.py`).
 
@@ -49,7 +53,7 @@ replays one:
 A repeat run to prove a flake fixed is capped and gentle, and never runs beside another run:
 `nice -n 19 timeout 600 <command>`.
 
-Steward needs `sqlcipher3-binary`, which ships wheels for x86_64 Linux only, so the image builds on x86_64 hardware. An ARM machine would need a different build.
+On arm64 the image builds `sqlcipher3` from its source, which carries the same SQLCipher as the x86_64 `sqlcipher3-binary` wheel. Release images are built and signed in CI, on native runners for both platforms. Local builds still work on x86_64.
 
 ## Web app
 
@@ -61,6 +65,19 @@ The front end lives in `web/` (React + Vite). The API serves the built app from 
     npm run test         # Vitest unit tests
     npm run e2e          # build, start a fresh demo vault on :8441, run Playwright at phone and desktop sizes
     npm run e2e:perf     # the browser budgets (Home under 1.5 s, review action, lever, celebrations); on a quiet machine
+
+To run the app by hand against a demo household, use a throwaway data folder and run the commands in this order (`seed-demo` stops with "Run `steward migrate` first" until `migrate` has run):
+
+    export STEWARD_DATA_DIR=$(mktemp -d) STEWARD_BASE_URL=http://localhost:5173 STEWARD_ENV=test
+    uv run steward init-key
+    uv run steward migrate
+    uv run steward seed-demo
+    uv run steward serve          # the API on :8420
+    cd web && npm run dev         # the app on :5173; stop both when you are done and delete the folder
+
+`npm run dev` proxies `/api` to the server, and the server's same-origin guard still applies. A `curl` write through :5173 whose `Origin` is neither `STEWARD_BASE_URL` nor the request's own host gets a 403 unless it also sends `Sec-Fetch-Site: same-origin`. Browsers send that header themselves and are unaffected.
+
+Settings are also read from a `.env` file in the folder you run Steward from. Don't keep a real `.env` (real key or data folder settings) beside a development checkout.
 
 Appearance follows the sky by default (Settings offers Follow the sky, Light and Dark). Fonts are bundled with the app through fontsource. `npm run shots` regenerates the design mockups in `docs/design/m1c/`.
 

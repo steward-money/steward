@@ -322,7 +322,7 @@ def main(argv: list[str]) -> int:
     try:
         confine.no_new_privs()                          # the wall and the filter both need it
         ready = True
-    except Exception:                                   # noqa: BLE001 - not Linux x86_64: it stays unconfined
+    except Exception:                                   # noqa: BLE001 - not Linux on x86_64 or arm64: unconfined
         ready = False
     if ready:                                           # the wall first, so the filter can refuse landlock_* after
         preload()                                       # before the wall, which keeps sys.path out; a failure here
@@ -342,9 +342,10 @@ def main(argv: list[str]) -> int:
     elif argv == ["--confined"]:
         out = _confined_child(confined, seccomp, walled)
     elif argv == ["--selfcheck", "x32"]:                # only ever kills itself: the test reads the signal
-        if confined:
-            confine.x32_call()
-        out = {"x32": "survived" if confined else "unconfined"}
+        if not confined:
+            out = {"x32": "unconfined"}
+        else:                                           # "none": a machine with no x32 bit makes no call (arm64)
+            out = {"x32": "survived" if confine.x32_call() else "none"}
     elif argv == ["--selfcheck", "sigio"]:
         out = _sigio_child(confined and seccomp == 2)
     elif len(argv) == 3 and argv[:2] == ["--selfcheck", "outside"]:

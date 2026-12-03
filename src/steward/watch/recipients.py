@@ -24,7 +24,7 @@ class Member:
     user_id: int
     name: str
     role: str
-    email: str
+    email: str | None
 
 
 def members(directory: Engine, book_id: int) -> list[Member]:
@@ -49,12 +49,12 @@ def urgent_to(db: Session, people: list[Member]) -> list[Member]:
     chosen = [m for m in people if p[m.user_id][0]]
     if not any(m.role == "manager" for m in chosen):     # ruling 5: never leave urgent mail with no manager
         chosen = [m for m in people if p[m.user_id][0] or m.role == "manager"]
-    return chosen
+    return [m for m in chosen if m.email is not None]    # a person with no address is skipped, not failed
 
 
 def summary_to(db: Session, people: list[Member]) -> list[Member]:
     p = prefs(db, people)
-    return [m for m in people if p[m.user_id][1]]
+    return [m for m in people if p[m.user_id][1] and m.email is not None]
 
 
 def _switch(body: dict, key: str, current: bool) -> bool:

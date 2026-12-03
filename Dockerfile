@@ -12,7 +12,12 @@ COPY --from=ghcr.io/astral-sh/uv:0.9@sha256:538e0b39736e7feae937a65983e49d2ab75e
 WORKDIR /app
 COPY pyproject.toml uv.lock alembic.ini README.md ./
 COPY src ./src
-RUN uv sync --frozen --no-dev --no-cache
+# No arm64 wheel of sqlcipher3-binary exists; on arm64 uv builds sqlcipher3 from its sdist, which carries the same
+# SQLCipher, so this step adds the compiler first and removes it after, in the one layer. amd64 runs only the uv line.
+RUN if [ "$(uname -m)" = aarch64 ]; then apt-get update && apt-get install -y --no-install-recommends gcc=4:14.2.0-1 libc6-dev=2.41-12+deb13u5 libssl-dev=3.5.9-1~deb13u1; fi \
+ && uv sync --frozen --no-dev --no-cache \
+ && if [ "$(uname -m)" = aarch64 ]; then strip --strip-debug .venv/lib/python3.12/site-packages/sqlcipher3/_sqlite3*.so && apt-get purge -y --auto-remove gcc libc6-dev libssl-dev && rm -rf /var/lib/apt/lists/*; fi \
+ && .venv/bin/python -c "import sqlcipher3.dbapi2"
 COPY --from=web /web/dist ./web/dist
 ENV STEWARD_DATA_DIR=/data STEWARD_HOST=0.0.0.0 STEWARD_PORT=8420 PATH="/app/.venv/bin:$PATH"
 RUN mkdir -p /data && chown steward:steward /data

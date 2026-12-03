@@ -5,6 +5,7 @@ import { useSearchParams } from 'react-router-dom';
 import { freshMe } from '../../api/hooks';
 import { bookHref, useBook } from '../../book/BookContext';
 import { Link, useNavigate } from '../../book/links';
+import { lazyScreen } from '../../lib/lazyScreen';
 import { soundOn } from '../../lib/celebrations';
 import { LINK } from '../../lib/copy';
 import { importDoneLine, nextLine } from '../../lib/lines';
@@ -14,21 +15,32 @@ import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
 import { Shown } from '../../ui/Live';
 import { Notice } from '../../ui/Notice';
+import { SetupFrame } from '../../ui/scene/SetupFrame';
+import { openedByManager, stepCaption } from '../../ui/scene/steps';
+import { SetupScene } from '../../ui/scene/SetupScene';
 import { StepBar } from '../../ui/StepBar';
 import { useAcornMotion } from '../../ui/useMoment';
-import { FIRST_VISIT, STEP_N_OF } from '../profile/copy';
+import { STEP_N_OF } from '../profile/copy';
 import { saveGeneral } from '../ready/api';
 import { LinkForm } from '../settings/LinkForm';
 import { failure } from '../settings/shared';
 import { makeSample, markWelcome, type WelcomeState } from './api';
 import * as C from './copy';
-import { Extras } from './Extras';
-import { Planted } from './Planted';
+import { KeepOnTaskbar } from './KeepOnTaskbar';
+import { PhonePointer } from './PhonePointer';
 import './welcome.css';
 
-type Step = 'hello' | 'money' | 'sort' | 'extras' | 'planted';
-const STEPS: readonly Step[] = ['hello', 'money', 'sort', 'extras', 'planted'];
-const MIDDLE: readonly Step[] = ['money', 'sort', 'extras'];
+// Your spare key is its own chunk: only a person on the computer Steward runs on ever opens it.
+const KeyStep = lazyScreen(() => import('../sparekey/SpareKeyPanel').then((m) => ({ default: m.KeyStep })));
+
+// The extras and the last step (the oak) are their own chunks too, to keep the Welcome route under its budget.
+const Extras = lazyScreen(() => import('./Extras').then((m) => ({ default: m.Extras })));
+const People = lazyScreen(() => import('./People').then((m) => ({ default: m.People })));
+const Planted = lazyScreen(() => import('./Planted').then((m) => ({ default: m.Planted })));
+
+type Step = 'key' | 'phone' | 'hello' | 'people' | 'money' | 'sort' | 'extras' | 'planted';
+const STEPS: readonly Step[] = ['key', 'phone', 'hello', 'people', 'money', 'sort', 'extras', 'planted'];
+const MIDDLE: readonly Step[] = ['people', 'money', 'sort', 'extras'];
 
 // Which steps this page load has seen not done, and which it has already cheered. Module scope, as welcomeVisit.ts:
 // coming back from Import remounts the welcome with the money already in, and the hop is still owed.
@@ -64,15 +76,20 @@ const zonesOf = (): string[] => {
   try { return Intl.supportedValuesOf('timeZone'); } catch { return []; }
 };
 
-/** The first run (guided setup spec 2.2 to 2.4): Welcome, Bring in your money, Sort a few; Task 8 adds the extras and
+/** The first run (guided setup spec 2.2 to 2.4): Welcome, Who's in it, Bring in your money, Sort a few; Task 8 adds the extras and
  *  the planting. The step is the address's `?step=`, else where this person left off (D7); a replay opens on Welcome. */
 export function FirstRun({ state, again }: { state: WelcomeState; again: boolean }) {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const book = useBook();
   const asked = params.get('step');
-  const step: Step = STEPS.find((s) => s === asked)
-    ?? (again || (state.step === 'money' && !state.money.in) ? 'hello' : state.step);
+  // Your spare key opens the first run for the first person on the computer Steward runs on, once (spec 8.3).
+  const keyFirst = !again && state.spare_key.can_save && state.spare_key.shown_at === null && !state.money.in;
+  const managed = openedByManager();
+  // The phone step points back to the setup window, so it is only there when that window opened Steward.
+  const phoneStep = managed && !again;
+  const step: Step = STEPS.find((s) => s === asked && (s !== 'phone' || phoneStep))
+    ?? (keyFirst ? 'key' : again || (state.step === 'money' && !state.money.in) ? 'hello' : state.step);
   const go = (to: Step) => navigate(`?step=${to}${again ? '&again=1' : ''}`, { replace: true });
   const later = async () => {
     if (!again && book) { try { await markWelcome(book.slug); } catch { /* the welcome comes back next time */ } }
@@ -87,12 +104,15 @@ export function FirstRun({ state, again }: { state: WelcomeState; again: boolean
             states={MIDDLE.map((s, i) => ({ key: s, status: i < n - 1 ? 'done' : 'todo' }))} />
         </header>
       )}
-      {step === 'hello' && <Hello state={state} go={go} />}
+      {step === 'key' && <KeyStep onNext={() => go(phoneStep ? 'phone' : 'hello')} caption={managed ? stepCaption(4) : undefined} />}
+      {step === 'phone' && <PhonePointer state={state} onNext={() => go('hello')} />}
+      {step === 'hello' && <Hello state={state} go={go} caption={managed ? stepCaption(6) : undefined} />}
+      {step === 'people' && <People state={state} go={go} />}
       {step === 'money' && <Money state={state} go={go} />}
       {step === 'sort' && <Sort state={state} go={go} />}
       {step === 'extras' && <Extras again={again} go={go} />}
       {step === 'planted' && <Planted />}
-      {step !== 'planted' && (
+      {step !== 'planted' && step !== 'key' && (
         <p className="welcome__later"><Link className="link" to="/" onClick={(e) => { e.preventDefault(); void later(); }}>{C.LATER}</Link></p>
       )}
     </div>
@@ -101,7 +121,7 @@ export function FirstRun({ state, again }: { state: WelcomeState; again: boolean
 
 type Go = { go: (to: Step) => void };
 
-function Hello({ state, go }: Go & { state: WelcomeState }) {
+function Hello({ state, go, caption }: Go & { state: WelcomeState; caption?: string }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const ref = useRef<SVGSVGElement>(null);
@@ -122,7 +142,7 @@ function Hello({ state, go }: Go & { state: WelcomeState }) {
   async function start() {
     setBusy('start');
     await saveZone();
-    go('money');
+    go('people');
   }
   async function look() {
     setBusy('sample');
@@ -140,11 +160,15 @@ function Hello({ state, go }: Go & { state: WelcomeState }) {
   }
 
   return (
-    <section className="welcome__hello" aria-labelledby="welcome-h">
-      {allowed.face && <Acorn ref={ref} face="win" size={72} className="welcome__acorn" />}
-      <h1 id="welcome-h" className="welcome__title">{C.HELLO_TITLE}</h1>
-      <p className="welcome__lede">{C.HELLO_LEDE}</p>
-      <p className="muted">{FIRST_VISIT}</p>
+    <SetupFrame scene={<SetupScene light="lit" path acorn={allowed.face} acornRef={ref} />} caption={caption} heading={C.HOME_TITLE} headingId="welcome-h">
+      <div className="welcome__choices">
+        <button type="button" className="welcome__choice welcome__choice--main" disabled={busy !== null} onClick={() => void look()}>
+          <b>{busy === 'sample' ? C.MAKING_SAMPLE : C.LOOK_FIRST}</b><span>{C.LOOK_FIRST_LINE}</span>
+        </button>
+        <button type="button" className="welcome__choice" disabled={busy !== null} onClick={() => void start()}>
+          <b>{C.SET_UP}</b><span>{C.SET_UP_LINE}</span>
+        </button>
+      </div>
       {showZone && (
         <p className="welcome__zone muted">
           {changing ? (
@@ -160,13 +184,8 @@ function Hello({ state, go }: Go & { state: WelcomeState }) {
         </p>
       )}
       {error && <Notice tone="error">{error}</Notice>}
-      <div className="welcome__actions">
-        <Button busy={busy === 'start'} disabled={busy !== null} onClick={() => void start()}>{C.SET_UP}</Button>
-        <Button variant="quiet" busy={busy === 'sample'} disabled={busy !== null} onClick={() => void look()}>
-          {busy === 'sample' ? C.MAKING_SAMPLE : C.LOOK_AROUND}
-        </Button>
-      </div>
-    </section>
+      <KeepOnTaskbar />
+    </SetupFrame>
   );
 }
 
@@ -215,7 +234,7 @@ function Money({ state, go }: Go & { state: WelcomeState }) {
             <p className="welcome__done"><Check className="i" size={20} aria-hidden="true" />{importDoneLine(money.rows, waiting)}</p>
           ) : (
             <>
-              <p className="muted">{C.IMPORT_LINE}</p>
+              <p className="muted">{state.pdf.reads ? C.IMPORT_LINE : C.IMPORT_LINE_NO_PDF}</p>
               <Link className="btn btn--quiet" to="/settings/import?from=welcome">{C.IMPORT}</Link>
             </>
           )}

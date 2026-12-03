@@ -1,0 +1,21 @@
+/* The machine check: the meter's pace greens (Meter.css) and the surface tokens only, never a warning colour
+   (calm.test.ts). */
+.mc { display: flex; flex-direction: column; gap: var(--s-3); }
+.mc__scene { position: relative; overflow: hidden; border-radius: var(--r-m); }
+.mc__line { margin: 0; color: var(--ink-muted); }
+.mc__rows { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); container-type: inline-size; }
+.mc__row { display: grid; grid-template-columns: minmax(5.5rem, 1fr) minmax(3rem, 1fr) auto; column-gap: var(--s-3); row-gap: 2px; align-items: center; padding: var(--s-2) var(--s-3); border-radius: var(--r-m); box-shadow: 0 0 0 1px var(--line); }
+.mc__feature { font-weight: 600; }
+.mc__word { font-family: var(--font-display); color: var(--pace-4); text-align: right; }
+.mc__later { font-style: italic; color: var(--ink-muted); text-align: right; }
+.mc__number { grid-column: 1 / -1; font-size: var(--fs-1); color: var(--ink-muted); }
+.mc__note, .mc__cannot { grid-column: 2 / -1; }
+.mc__note { color: var(--ink-muted); }
+.mc__facts { display: grid; gap: 2px; font-size: var(--fs-1); color: var(--ink-muted); }
+.mc__facts p { margin: 0; }
+/* With large text the name's and the meter's rem floors and the word don't fit side by side on a phone: the name and
+   the word share the first line and the meter takes the next (text-scale.spec.ts). 16rem follows the text size. */
+@container (width < 16rem) {
+  .mc__row { grid-template-columns: minmax(0, 1fr) auto; }
+  .mc__row > .pace-meter { grid-column: 1 / -1; grid-row: 2; }
+}

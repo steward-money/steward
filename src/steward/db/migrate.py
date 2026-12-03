@@ -61,6 +61,12 @@ def directory_head() -> str:
     return ScriptDirectory(str(Path(__file__).parent / "alembic_directory")).get_current_head()
 
 
+def directory_revisions() -> set[str]:
+    """Every directory revision Alembic knows: a restore takes a directory copy at any of them, never a newer one."""
+    from alembic.script import ScriptDirectory
+    return {s.revision for s in ScriptDirectory(str(Path(__file__).parent / "alembic_directory")).walk_revisions()}
+
+
 def book_revision(engine: Engine) -> str | None:
     """A book's Alembic revision as it stands (read before an upgrade); None for a file Alembic hasn't touched."""
     from sqlalchemy import inspect, text

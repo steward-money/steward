@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./sound', () => ({ ding: vi.fn(), chime: vi.fn() }));
 
-// Issue #14: the page's CSP requires Trusted Types (require-trusted-types-for 'script'; trusted-types celebrate), so
+// Issue #14: the page's CSP requires Trusted Types (require-trusted-types-for 'script'; trusted-types celebrate sw), so
 // the moment's SVG, the one HTML sink in the app, goes in only through the policy named celebrate, made once, which
 // takes nothing but the moments' own markup.
 type Rules = { createHTML: (markup: string) => string };

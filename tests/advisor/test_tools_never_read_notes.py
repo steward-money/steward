@@ -108,7 +108,7 @@ def test_payer_names_and_nicknames_reach_the_advisor_only_as_names_to_remove():
                      if "held_names" in p.read_text() and p.name != "held_names.py")
     assert callers == ["advisor/identifiers.py"]
     text = (src / "advisor/identifiers.py").read_text()
-    assert 'add(text, kind, "[payee]" if kind == "payee" else "[name]")' in text
+    assert 'add(text, kind, "[payee]" if kind == "payee" else "[name]", label=label)' in text
 
 
 def test_no_advisor_boundary_or_gateway_module_reads_held_feeds_or_copies():

@@ -35,3 +35,11 @@
 /* Inline, not inline-flex: a flex box takes the icon's baseline and lifts the word off the line of text. */
 .welcome__nav { white-space: nowrap; }
 .welcome__nav .i { color: var(--accent-text); vertical-align: -0.2em; }
+/* Steward is home: two choice cards, the first the main one. */
+.welcome__choices { display: flex; flex-direction: column; gap: var(--s-3); align-self: stretch; }
+.welcome__choice { display: flex; flex-direction: column; gap: var(--s-1); text-align: start; font: inherit; color: var(--ink-muted); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-l); padding: var(--s-3) var(--s-4); cursor: pointer; }
+.welcome__choice b { color: var(--ink); font-weight: 600; }
+.welcome__choice--main { border-color: var(--accent-text); }
+.welcome__choice:disabled { cursor: default; opacity: 0.7; }
+.welcome__choice:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.welcome__kept { margin: 0; }

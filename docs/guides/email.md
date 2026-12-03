@@ -2,7 +2,9 @@
 
 Read this when you want Steward to send mail. Without email everything else works, and flags still show in the app.
 
-Steward sends password reset links, invites to a book and Watching alerts. It has no emailed sign-in.
+Steward sends password reset links, invites to a book and Watching alerts. It has no emailed sign-in. Invites also work without email, by a link: see [Invite someone](access.md#invite-someone).
+
+An email address is optional for every account. Add or change yours under Sign-in and devices; it needs your password. A person with no address gets no alerts, and an account with no address is reset with `steward reset-password` from the terminal, because there is nowhere to send a reset link.
 
 ## In Steward
 

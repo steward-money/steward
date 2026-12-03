@@ -22,6 +22,12 @@ and OpenSSL, which SQLCipher uses.
 
 The package itself is on PyPI as sqlcipher3-binary.
 
+The arm64 images have no sqlcipher3-binary wheel to install, so they compile the
+same project's source package, sqlcipher3 (https://github.com/coleifer/sqlcipher3,
+the same version), which carries the same SQLCipher amalgamation, and link it to
+Debian's OpenSSL, under the same licenses as above. sqlcipher3 and sqlcipher3-binary
+are both under the zlib license (Copyright (c) 2004-2007 Gerhard Haering).
+
 
 PDFium, in pypdfium2
 --------------------
@@ -68,6 +74,21 @@ rule for it.
     https://www.aplaceformom.com/senior-living-cost-planner
   Internal Revenue Service, California Franchise Tax Board, CMS and DHCS
     publications: named in each rules/*.json table.
+
+
+Common passwords list
+---------------------
+src/steward/data/common-passwords.txt is derived from SecLists'
+Passwords/Common-Credentials/xato-net-10-million-passwords-1000000.txt, at commit
+c205c36a445bff37f8e58a9ec829105cd4975c58 (file SHA-256
+424a3e03a17df0a2bc2b3ca749d81b04e79d59cb7aeec8876a5a3f308d0caf51). SecLists is under
+the MIT license, Copyright (c) 2018 Daniel Miessler; the 10 million password set it
+comes from was released into the public domain by its author, Mark Burnett.
+scripts/make_password_list.py keeps the 46,146 entries of 12 or more characters
+(after NFKC and casefold) and writes the first 16 hex digits of each one's SHA-256,
+one per line: 784,482 bytes.
+
+  Source: https://github.com/danielmiessler/SecLists
 
 
 Fonts

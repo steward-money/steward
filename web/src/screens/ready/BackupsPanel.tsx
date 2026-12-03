@@ -5,13 +5,15 @@ import { Button } from '../../ui/Button';
 import { Field, FormError } from '../../ui/Field';
 import { Shown } from '../../ui/Live';
 import { useSheetSaved } from '../../ui/Sheet';
+import { SetupWindowHelp } from '../../ui/SetupWindowHelp';
 import { saveBackups, type InstallSettings, type ReadyRow } from './api';
 import { COPIES_GO, OFF, PING_URL, REMOVE, REMOVE_PING, SET_IN_FILE, TIME } from './copy';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** Backups: the time of the nightly copy (or Off), and the URL Steward pings after a good one. The ping URL is never shown, only its masked tail. */
-export function BackupsPanel({ s }: { s: InstallSettings['backups']; row: ReadyRow }) {
+export function BackupsPanel({ s, row }: { s: InstallSettings['backups']; row: ReadyRow }) {
+  const inside = row.extra.setup_window === true;
   const qc = useQueryClient();
   const atEnv = s.at.source === 'env';
   const pingEnv = s.ping_url.source === 'env';
@@ -67,7 +69,9 @@ export function BackupsPanel({ s }: { s: InstallSettings['backups']; row: ReadyR
         {Object.keys(change).length > 0 && <Button type="submit" busy={busy}>{SAVE}</Button>}
         {saved && <Shown as="span">{SAVED}</Shown>}
       </div>
-      <p className="small muted">{COPIES_GO.replace('{dir}', s.dir)}</p>
+      {inside
+        ? <><p>{row.detail}</p><SetupWindowHelp /></>
+        : <p className="small muted">{COPIES_GO.replace('{dir}', s.dir)}</p>}
     </form>
   );
 }

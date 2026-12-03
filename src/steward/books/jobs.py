@@ -4,12 +4,12 @@ from __future__ import annotations
 import logging
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from steward.books.owners import default_owner
 from steward.books.registry import BookRegistry
-from steward.db.models import EventLog
+from steward.db.models import EventLog, SimplefinLink
 from steward.events import log_event
 from steward.inventory.accounts import parent_hook
 from steward.services.simplefin.sync import SYNC_FAILED, SyncResult, sync_now
@@ -26,6 +26,19 @@ def _record_failure(books: BookRegistry, book) -> None:
                 db.commit()
     except Exception:  # noqa: BLE001
         log.exception("Couldn't record the sync failure for book %s", book.id)
+
+
+def last_synced(books: BookRegistry) -> datetime | None:
+    """The newest successful sync across the available books, or None when none has synced."""
+    newest = None
+    for book in books.books():
+        if book.id in books.unavailable:
+            continue
+        with Session(books.engine_for(book)) as db:
+            at = db.scalar(select(func.max(SimplefinLink.last_sync_at)))
+        if at is not None and (newest is None or at > newest):
+            newest = at
+    return newest
 
 
 def sync_all_books(books: BookRegistry, http, model, now: datetime, allowed_hosts,

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="text-scale" content="scale" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Steward setup</title>
+    <link rel="icon" href="data:," />
+    <meta name="theme-color" content="#FAF8F3" />
+    <script>
+      // First paint in the right sky phase, as index.html does (src/lib/sky.ts, src/lib/theme.ts).
+      (function () {
+        var t = null; try { t = localStorage.getItem('steward-theme'); } catch (e) {}
+        var h = new Date().getHours();
+        var p = h < 5 ? 'night' : h < 6 ? 'dawn' : h < 7 ? 'sunrise' : h < 11 ? 'morning' : h < 15 ? 'day' : h < 18 ? 'afternoon' : h < 20 ? 'evening' : h < 21 ? 'dusk' : 'night';
+        var darkSky = { night: 'night', dawn: 'dawn', sunrise: 'dawn', morning: 'dawn', day: 'dusk', afternoon: 'dusk', evening: 'dusk', dusk: 'dusk' };
+        if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) p = darkSky[p];
+        var phase = t === 'light' ? 'day' : t === 'dark' ? 'night' : p;
+        document.documentElement.dataset.phase = phase;
+        var bg = { night: '#0E1729', dawn: '#2D3A54', sunrise: '#FBEDDF', morning: '#F9F7F3', day: '#FAF8F3', afternoon: '#F8F2E6', evening: '#F8E4CD', dusk: '#2A3144' };
+        document.querySelector('meta[name="theme-color"]').setAttribute('content', bg[phase]);
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/manager/main.tsx"></script>
+  </body>
+</html>

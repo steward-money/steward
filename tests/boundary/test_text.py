@@ -24,6 +24,18 @@ KEPT = [
     "Can Person 1 retire at 60 if we spend $6,000 a month and the market drops 20%?",
     "What if Account 3 earns 6% from 2027 to 2040?",
     "ages 7, 9, 12 and 15, born in 2011",
+    # A list of amounts, years or percentages, then "and" and a digit word, stays a list (never joined through a
+    # keep-list token).
+    "I have $5,000, $3,000 and two smaller accounts",
+    "We spent $1,200, $300 and two hundred on the car",
+    "In 2023, 2024 and one month of 2025",
+    "Rates were 4.5%, 5.25% and one at 6%",
+    "Took 3 loans: 2019, 2021 and one in 2023",
+    "We pay $40, $60 and one more",
+    # Balance histories and counts with a digit word between spoken gaps stay lists.
+    "My checking went 1500, then zero, then 300", "balance was 2400 then zero then 150 by Friday",
+    "Savings went 800, then zero, then 1200 after the bonus", "What is 250 and one and 100 combined?",
+    "rooms 12 and one and 14", "spent 1,234, and five, and 12 more",
 ]
 
 
@@ -781,4 +793,178 @@ def test_a_known_number_half_in_words_is_masked():
     "ages one, 3 and 5", "Is one 2026 trip too many?",
 ])
 def test_a_digit_word_beside_a_small_number_is_kept(text):
+    assert question_text(text) == text
+
+
+@pytest.mark.parametrize("text", ["rates of 4.5 and 6.25", "4.5", "6.25", "12-34", "pages 12-34", "1 234", "7.5 to 9.25"])
+def test_a_joined_number_of_at_most_4_digits_is_kept(text):
+    """Groups joined by a separator are one number; the 4-digit cap is on its combined digits (0.1.x masked the first
+    digit of "4.5 and 6.25", and, with the separators hidden from it, let "555-0102" through whole)."""
+    assert question_text(text) == text
+    assert is_question_safe(text)
+
+
+@pytest.mark.parametrize("text, want", [
+    ("100-2000", "•-2000"),
+    ("call 555-0102", "call •-0102"),
+    ("12-3456789", "•6789"),
+    ("00 000", "•0 000"),
+    ("1234 5", "•234 5"),
+])
+def test_a_joined_number_of_more_than_4_digits_is_masked_to_its_last_4(text, want):
+    out = question_text(text)
+    assert out == want and _digits_left(out) <= 4
+    assert question_text(out) == out
+
+
+@pytest.mark.parametrize("text, want", [
+    ("zero 0000", "[number] 0000"),
+    ("0000 zero", "0000 [number]"),
+    ("nine 90012", "[number] •0012"),
+    ("one 12", "one 12"),                          # 3 digits in all: not a number of more than 4
+])
+def test_a_digit_word_and_one_group_are_a_number_on_the_stored_path(text, want):
+    """Two tokens, a digit word and a group of more than 4 digits in all, are one number on the stored path (the
+    question path asks for 3 tokens, CHAIN). The cost: stored text "Is one 2026 trip" or a merchant "ONE 1234" has its
+    word replaced."""
+    assert stored_text(text) == want
+    assert is_stored_safe(want)
+    assert stored_text(want) == want
+
+
+def test_a_digit_word_and_a_year_on_the_question_path_is_unchanged():
+    assert question_text("Is one 2026 trip too many?") == "Is one 2026 trip too many?"
+
+
+@pytest.mark.parametrize("text, known, want", [
+    ("0 00 zero and zero", "00000", "0 00 [number]"),
+    ("nine zero zero and 12 3456", "900123456", "[number] and • 3456"),
+    ("nine zero zero then 12 3456", "900123456", "[number] then • 3456"),
+])
+def test_a_joining_word_does_not_split_a_mixed_number(text, known, want):
+    """The held number dictated with "and" is found on the question path (known set) and by the fingerprints."""
+    from steward_boundary.fingerprint import hashes_for, scan
+    out = question_text(text, known={known})
+    assert out == want and _digits_left(out) <= 4
+    assert stored_text(text) == want
+    salt = "0" * 32
+    assert scan([("$.q", text)], salt, hashes_for([(known, False)], salt)) == "$.q"
+
+
+@pytest.mark.parametrize("text", ["We have 3 kids aged 7, 9 and 12", "7 and 12", "ages one, 3 and 5", "$12 and 5000 and 7"])
+def test_a_joining_word_between_two_groups_of_digits_does_not_join_them(text):
+    """"and" joins a chain only beside a digit word."""
+    assert question_text(text) == text
+
+
+@pytest.mark.parametrize("text, want", [
+    ("one two three and then four five", "[number]"),
+    ("one two and then then three four five", "[number]"),
+    ("nine zero zero dash and then one two three", "[number]"),
+])
+def test_a_run_of_joining_words_does_not_split_a_spoken_number(text, want):
+    assert question_text(text) == want
+    assert stored_text(text) == want
+
+
+@pytest.mark.parametrize("text", ["0 zero $12 k 0 ", "x 5 zero $12 k 0 ", "one $12 k 3 4", "zero 1 2 $1,200 3"])
+def test_the_stored_path_chains_through_a_keep_list_amount_as_the_question_path_does(text):
+    """"$12 k" is one token of a chain on the question path; the stored path must see the same chain, so it is never
+    weaker."""
+    assert _digits_left(stored_text(text)) <= _digits_left(question_text(text))
+    assert "zero" not in stored_text(text).casefold() and "one" not in stored_text(text).casefold()
+
+
+@pytest.mark.parametrize("text, want", [
+    ("1234 2026", "• 2026"),
+    ("2026 - 1234", "• - 1234"),
+    ("2024-2025", "•-2025"),
+    ("1099 2026", "• 2026"),                       # a tax form's number is exempt only after the year
+    ("2026 (1099)", "• (1099)"),
+    ("529 2026", "• 2026"),
+])
+def test_a_year_chained_to_a_group_of_3_digits_or_more_is_one_number(text, want):
+    out = question_text(text)
+    assert out == want and question_text(out) == out
+    assert stored_text(text) == want
+
+
+@pytest.mark.parametrize("text", [
+    "in 2024", "since 2019", "2024 and 2025", "from 2019 to 2024", "the 2024 1099", "2026 12", "in 2024, 2025 and 2026",
+    "Between 2025 and 2026, and in 1999. Since 2020.", "2025 2026 budget", "In 1999 2000 and 2001",
+])
+def test_a_year_alone_or_after_a_word_keeps_its_exemption(text):
+    assert question_text(text) == text
+
+
+@pytest.mark.parametrize("text", ["7 and one", "one and 7 and 9", "$40, $60 and one more", "2024 and one 2025", "5% and two 6%"])
+def test_a_spoken_join_needs_a_digit_word_with_another_digit_token_and_no_keep_list_token(text):
+    assert question_text(text) == text
+
+
+@pytest.mark.parametrize("text, want", [("zero and zero 0 00", "[number] 0 00"), ("0 00 zero and zero", "0 00 [number]"),
+                                         ("12 and one 3456", "• and [number] 3456")])
+def test_a_spoken_join_beside_a_digit_word_with_a_digit_token_beyond_it_joins(text, want):
+    assert question_text(text) == want
+
+
+def test_a_held_number_dictated_in_digit_groups_across_and_is_masked_and_found():
+    """Only when the joined digits are a held number: an ordinary list of numbers with "and" is left alone."""
+    from steward_boundary.fingerprint import hashes_for, scan
+    text, held = "call 714 and 555 and 0102 please", "7145550102"
+    assert _digits_left(question_text(text, known={held})) <= 4
+    assert question_text("ages 7 and 9 and 12", known={held}) == "ages 7 and 9 and 12"
+    assert question_text(text) == text                       # nothing held: a list of small numbers
+    assert scan([("$.q", text)], "0" * 32, hashes_for([(held, False)], "0" * 32)) == "$.q"
+    assert scan([("$.q", "call 714, 555, 0102 please")], "0" * 32, hashes_for([(held, False)], "0" * 32)) == "$.q"
+    assert scan([("$.q", "ages 7 and 9 and 12")], "0" * 32, hashes_for([(held, False)], "0" * 32)) is None
+
+
+def test_small_numbers_are_found_in_one_pass_however_long_the_text(monkeypatch):
+    """Work done, not time: the joined groups' totals are computed once for the whole text, not once per digit run
+    (a text of 4000 single digits took seconds when each run walked its neighbours)."""
+    from steward_boundary import text as T
+    calls = []
+    real = T._small_runs
+    monkeypatch.setattr(T, "_small_runs", lambda t: calls.append(len(t)) or real(t))
+    out = question_text("1 " * 4000)
+    assert out.count("1") <= 4 and "•" in out
+    long_calls = len(calls)
+    calls.clear()
+    question_text("1 " * 40)
+    assert long_calls == len(calls) and 1 <= long_calls <= 2      # the same few passes, whatever the length
+
+
+def test_a_second_pass_changes_nothing_when_a_mask_stands_before_a_keep_token():
+    """A mask "•" before "2,000 dollars" does not make it a keep-list token on the second pass."""
+    for t in ("38.12,000 dollars - five five", "Is 12.5%.12,000 dollars)nine zero zero too much?"):
+        once = stored_text(t)
+        assert stored_text(once) == once and is_stored_safe(once), t
+        q = question_text(t)
+        assert question_text(q) == q, t
+
+
+# OPTIONAL keep rules (revert their commit to drop them): ordinary amounts and dates without a "$", only when the token
+# stands alone.
+@pytest.mark.parametrize("text", ["Rent is 2500.00 now", "12,500.00 a year", "99999.99 in all", "12.375% APR", "since 11/2025",
+                                   "in 3/2026 we moved", "2026-03 was big", "FY 2025-26 budget", "from 1999-00"])
+def test_an_ordinary_amount_or_month_standing_alone_is_kept(text):
+    assert question_text(text) == text and is_question_safe(text)
+
+
+@pytest.mark.parametrize("text", ["100-200", "10 000 dollars", "FY 2025-27", "2500.00 1234", "1500.50-2000.00", "13/2025",
+                                   "spent 1234567.89", "acct 123456.78", "450000.00", "12.3456%", "11/2025 12/2025", "due 2026-03-15", "2026-03 1234"])
+def test_a_near_miss_or_a_token_in_a_chain_is_still_masked(text):
+    out = question_text(text)
+    assert out != text and _digits_left(out) <= 4 and question_text(out) == out
+
+
+@pytest.mark.parametrize("text", ["0102 and oh dash 481", "481 dash nine and then 481"])
+def test_a_lone_digit_word_between_spoken_gaps_and_a_digit_group_joins_them(text):
+    out = question_text(text)
+    assert "[number]" in out and _digits_left(out) <= 4
+
+
+@pytest.mark.parametrize("text", ["2026 and nine zero zero", "$40 and one then 5", "7 and one"])
+def test_a_lone_digit_word_beside_a_keep_list_token_or_a_small_number_is_left(text):
     assert question_text(text) == text

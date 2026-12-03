@@ -21,13 +21,15 @@ class Known:
     name: bool = False         # a person's name: each part of 3 or more characters, or 2 letters, is matched alone too
     everyday: bool = False     # a known name made only of everyday words ("August"): kept, as its whole form only
     address: bool = False      # a street address: its leading tokens from the house number are forms too
+    label: bool = False        # a name a person gave a thing ("Family Finances"): no form of only everyday words
 
 
 def forms_table(knowns: Iterable[Known]) -> dict[str, str]:
     """Each form of each identifier and its replacement; the first identifier to claim a form keeps it."""
     table: dict[str, str] = {}
     for k in knowns:
-        for form in sorted(identifier_forms(k.text, name=k.name, everyday=k.everyday, address=k.address)):
+        for form in sorted(identifier_forms(k.text, name=k.name, everyday=k.everyday, address=k.address,
+                                            label=k.label)):
             table.setdefault(form, k.replacement)
     return table
 

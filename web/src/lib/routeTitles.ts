@@ -65,6 +65,7 @@ export const T = {
   reset: 'Reset password',
   design: 'Design',
   setup: 'Set up Steward',
+  join: 'Join Steward',
   invite: 'Invitation',
 } as const;
 

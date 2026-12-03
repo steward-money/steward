@@ -1,6 +1,6 @@
 # Speed up the gateway with a GPU
 
-A GPU makes redaction and the local model much faster. Steward never installs drivers or toolkits: you install the vendor's own. Steward never publishes a GPU image either: your machine builds one once, from the Steward source in your clone.
+A GPU makes redaction and the local model much faster. Steward never installs drivers or toolkits: you install the vendor's own. Steward never publishes a GPU image either: your machine builds one once, from the Steward source in your clone. The GPU gateways are built and tested for x86_64 only.
 
 This page is for the gateway described in [the gateway guide](gateway.md). Nothing here is needed for it to work; the CPU image is the default.
 
@@ -101,6 +101,15 @@ In Steward, Settings › Get Steward ready › Ask says "Runs on an NVIDIA GPU."
 Or run `docker compose exec gateway-nvidia steward-gateway hardware`; its first line is `This gateway runs on: cuda`.
 
 If it still says the CPU, the gateway's start line (`docker compose logs gateway-nvidia`) names what to check.
+
+## Ollama on an NVIDIA GPU, with the standard gateway
+
+This speeds up the local model only: categorizing, chat titles and scanned statements. Redaction stays on the CPU, and the gateway is the standard one, so there is no build and no `STEWARD_GPU_LICENSE_ACCEPTED` to set. Ollama's image comes from Ollama, under [Ollama's license](https://github.com/ollama/ollama/blob/main/LICENSE). Steward's setup window sets this up for you when its check sees the card.
+
+1. Install NVIDIA's driver and the NVIDIA Container Toolkit, as in the NVIDIA steps above.
+2. Set `COMPOSE_PROFILES=tailscale,gateway,ollama-nvidia` (`ollama-nvidia` in place of `ollama`), then run `docker compose up -d`. Use one of `ollama` and `ollama-nvidia`, never both.
+
+The models carry over. To pull one, run `docker compose run --rm ollama-pull <model>` as before.
 
 ## Intel GPUs and NPUs
 

@@ -28,6 +28,7 @@ def _drain(app):
         pass
 
 
+@pytest.mark.confined_child
 def test_a_scan_reads_page_by_page_and_adds_up(app, client, db, ddb, ours):
     _jr(ddb, ours)
     login(client, "jr")
@@ -49,6 +50,7 @@ def test_a_scan_reads_page_by_page_and_adds_up(app, client, db, ddb, ours):
     assert not app.state.statements.has(ours.id, sid) and app.state.statements.held_bytes() == 0
 
 
+@pytest.mark.confined_child
 def test_one_png_at_a_time_and_none_after(app, client, db, ddb, ours):
     _jr(ddb, ours)
     login(client, "jr")
@@ -65,6 +67,7 @@ def test_one_png_at_a_time_and_none_after(app, client, db, ddb, ours):
     assert seen and all(0 < x <= 3 * 1024 * 1024 for x in seen) and reader._png == 0
 
 
+@pytest.mark.confined_child
 def test_gateway_without_the_vision_model_leaves_scans_waiting(app, client, db, ddb, ours):
     _jr(ddb, ours)
     login(client, "jr")
@@ -74,6 +77,7 @@ def test_gateway_without_the_vision_model_leaves_scans_waiting(app, client, db, 
     assert _stage(db, sid).state == "waiting" and app.state.statements.has(ours.id, sid)
 
 
+@pytest.mark.confined_child
 def test_a_layout_the_model_cant_give_is_read_as_a_scan(app, client, db, ddb, ours):
     _jr(ddb, ours)
     login(client, "jr")
@@ -86,6 +90,7 @@ def test_a_layout_the_model_cant_give_is_read_as_a_scan(app, client, db, ddb, ou
     assert s.layout_id is None and json.loads(s.statement)["scan"] is True
 
 
+@pytest.mark.confined_child
 def test_a_mixed_file_is_read_as_a_scan(app, client, db, ddb, ours):
     _jr(ddb, ours)
     login(client, "jr")
@@ -96,6 +101,7 @@ def test_a_mixed_file_is_read_as_a_scan(app, client, db, ddb, ours):
     assert (_stage(db, sid).kind, stand_in.calls) == ("mixed", []) and len(stand_in.page_calls) == truth.pages
 
 
+@pytest.mark.confined_child
 def test_picking_an_account_of_the_other_sense_rereads_the_scan(app, client, db, ddb, ours):
     _jr(ddb, ours)
     login(client, "jr")
@@ -111,6 +117,7 @@ def test_picking_an_account_of_the_other_sense_rereads_the_scan(app, client, db,
     assert (r.json()["statement"]["state"], r.json()["statement"]["gap_cents"]) == ("ready", 0)
 
 
+@pytest.mark.confined_child
 def test_a_scan_with_no_account_has_no_gap_until_one_is_chosen(app, client, db, ddb, ours):
     _jr(ddb, ours)
     login(client, "jr")
@@ -135,6 +142,7 @@ def test_a_scan_with_no_account_has_no_gap_until_one_is_chosen(app, client, db, 
     assert (r["needs_account"], r["state"], r["gap_cents"]) == (True, "ready", None)
 
 
+@pytest.mark.confined_child
 def test_an_edited_scan_keeps_its_rows_when_the_account_changes_sense(app, client, db, ddb, ours):
     _jr(ddb, ours)
     login(client, "jr")
@@ -155,6 +163,7 @@ def test_an_edited_scan_keeps_its_rows_when_the_account_changes_sense(app, clien
     assert json.loads(after.rows) == rows and json.loads(after.statement)["kind"] != "bank"
 
 
+@pytest.mark.confined_child
 def test_scan_rows_are_marked_for_checking_and_import_as_pdf_scan(app, client, db, ddb, ours):
     from sqlalchemy import select
 
@@ -174,6 +183,7 @@ def test_scan_rows_are_marked_for_checking_and_import_as_pdf_scan(app, client, d
     assert db.scalar(select(ImportBatch.format)) == "pdf_scan"
 
 
+@pytest.mark.confined_child
 def test_a_page_failed_retry_needs_its_bytes(app, client, db, ddb, ours):
     _jr(ddb, ours)
     login(client, "jr")
@@ -185,6 +195,7 @@ def test_a_page_failed_retry_needs_its_bytes(app, client, db, ddb, ours):
     assert client.post(f"/api/b/ours/import/statements/{sid}/retry").status_code == 409
 
 
+@pytest.mark.confined_child
 def test_a_page_that_fails_twice_says_so_and_try_again_goes_on(app, client, db, ddb, ours):
     _jr(ddb, ours)
     login(client, "jr")
@@ -204,6 +215,7 @@ def test_a_page_that_fails_twice_says_so_and_try_again_goes_on(app, client, db, 
     assert _stage(db, sid).state == "ready"
 
 
+@pytest.mark.confined_child
 def test_a_restarted_scan_resumes_from_the_next_page(app, client, db, ddb, ours, settings, books):
     from fastapi.testclient import TestClient
 
@@ -273,6 +285,7 @@ def _readded(app, client, db, ours, data):
     assert app.state.statements.has(ours.id, s.id)
 
 
+@pytest.mark.confined_child
 def test_a_late_answer_for_a_page_already_read_is_dropped(app, client, db, ddb, ours):
     _jr(ddb, ours)
     login(client, "jr")
@@ -293,6 +306,7 @@ def test_a_late_answer_for_a_page_already_read_is_dropped(app, client, db, ddb, 
     assert (s.proposal, s.pages_done, s.tries) == (before, 1, 0) and json.loads(s.proposal)["pages"] == []
 
 
+@pytest.mark.confined_child
 def test_a_page_that_wont_render_says_why_and_the_file_can_be_added_again(app, client, db, ddb, ours):
     _jr(ddb, ours)
     login(client, "jr")
@@ -309,6 +323,7 @@ def test_a_page_that_wont_render_says_why_and_the_file_can_be_added_again(app, c
     _readded(app, client, db, ours, data)
 
 
+@pytest.mark.confined_child
 def test_a_restart_turns_a_failed_page_into_restarted(app, client, db, ddb, ours):
     """P32: the bytes a Try again needs went with the restart; the line asks for the file again."""
     _jr(ddb, ours)
@@ -323,6 +338,7 @@ def test_a_restart_turns_a_failed_page_into_restarted(app, client, db, ddb, ours
     assert _line_of(client, sid)["error_text"].startswith("Steward restarted on page")
 
 
+@pytest.mark.confined_child
 def test_a_scan_without_its_opening_balance_can_be_imported_anyway(app, client, db, ddb, ours):
     """P17: no file reaches a dead end while the gateway answers. A balance the model didn't read (P25 lets it be null)
     leaves the scan off with no gap; row review says why, and Import anyway takes it, marked."""

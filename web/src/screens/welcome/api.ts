@@ -12,7 +12,13 @@ export type WelcomeState = {
   money: { in: boolean; linked: boolean; accounts: number; rows: number };
   waiting: number;
   zone_needed: boolean;
+  /** can_save: this person manages the household and is on the computer Steward runs on (the spare key, spec 8.3). */
+  spare_key: { can_save: boolean; shown_at: string | null };
   step: 'money' | 'sort' | 'extras';
+  /** The https address a phone reaches Steward at, once phone access is on; null before. Inviting needs it. */
+  phone: { address: string | null };
+  /** Whether this computer (or its paired gateway) can read PDF statements; the Import card says so when not. */
+  pdf: { reads: boolean };
 };
 
 export const useWelcome = () => useQuery({ queryKey: ['welcome'], queryFn: () => api<WelcomeState>('/api/welcome') });

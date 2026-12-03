@@ -20,7 +20,8 @@ TELEMETRY = ["sentry", "posthog", "mixpanel", "segment", "amplitude", "datadog",
 TELEMETRY_HOSTS = ["google-analytics.com", "googletagmanager.com", "sentry.io", "ingest.sentry", "posthog.com",
                    "mixpanel.com", "segment.io", "amplitude.com", "datadoghq", "nr-data.net", "bugsnag.com",
                    "rollbar.com", "hotjar.com", "plausible.io"]
-SCANNED = ("src/steward", "src/steward_boundary", "src/steward_gateway", "src/steward_pdf", "web/src", "web/public")
+SCANNED = ("src/steward", "src/steward_boundary", "src/steward_gateway", "src/steward_manager", "src/steward_pdf", "web/src",
+           "web/public")
 DEPENDENCY_FILES = ("pyproject.toml", "uv.lock", "web/package.json", "web/package-lock.json")
 REQUIREMENT_NAME = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
 ANOTHER_ORIGIN = re.compile(r"^(?:[A-Za-z][A-Za-z0-9+.-]*:|//)")
@@ -118,6 +119,25 @@ def test_the_page_loads_nothing_from_another_origin():
     directives = dict(d.split(" ", 1) for d in content_security_policy(()).split("; "))
     for name in ("default-src", "script-src", "style-src", "font-src", "connect-src"):
         assert directives[name].split() == ["'self'"], name
+
+
+def test_the_offline_pages_load_nothing_from_another_origin():
+    """Simple install spec C9: the pages the service worker keeps for when Steward can't be reached load their script,
+    stylesheet and icon from Steward alone (sw.js caches exactly those), and the stylesheet imports nothing. A link a
+    person clicks, such as Docker Desktop's site, is not a load."""
+    pages = sorted((ROOT / "web/public/offline").glob("*.html"))
+    assert [p.name for p in pages] == ["asleep.html", "not-running.html"]
+    for page in pages:
+        text = page.read_text(encoding="utf-8")
+        loads = re.findall(r"""\bsrc\s*=\s*["']([^"']*)["']""", text)
+        loads += [re.search(r"""\bhref\s*=\s*["']([^"']*)["']""", tag).group(1)
+                  for tag in re.findall(r"<link\b[^>]*>", text)]
+        assert "/offline/offline.css" in loads and "/offline/offline.js" in loads, page.name
+        assert [u for u in loads if ANOTHER_ORIGIN.match(u)] == [], page.name
+    css = (ROOT / "web/public/offline/offline.css").read_text(encoding="utf-8")
+    assert "@import" not in css and "url(" not in css
+    script = (ROOT / "web/public/offline/offline.js").read_text(encoding="utf-8")
+    assert not re.search(r"\b(?:fetch|XMLHttpRequest|sendBeacon|WebSocket|EventSource)\b", script)
 
 
 def test_the_gateway_images_turn_off_hugging_face_telemetry():

@@ -22,6 +22,7 @@ Status = Literal["done", "needs", "optional"]
 DAY, STALE = timedelta(hours=26), timedelta(hours=48)
 MAX_ORIGIN = 200
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
+PC_ORIGIN = re.compile(r"http://(localhost|127\.0\.0\.1):[0-9]{1,5}")   # this computer's own address for Steward
 _COPY = re.compile(r"steward-directory-\d{8}-\d{6}\.db")
 EMAIL_WHY = {"auth": "The server refused the user name or password.",
              "connect": "Couldn't reach the email server. Check the server name and port.",
@@ -92,11 +93,17 @@ def money_row(*, money_in: bool, linked: bool, last_sync: datetime | None, sync_
     return Row("money", "done", head + wait, None, extra=extra)
 
 
+ASK_FROM_WINDOW = "Add Ask from Steward's setup window."
+KEY_FROM_WINDOW = "{gateway} has no Claude key. Add it in Steward's setup window."
+
+
 def ask_row(*, url: str | None, paired: bool, reachable: bool | None, state: str | None, chat_on: bool,
-            accelerator: object = None) -> Row:
+            accelerator: object = None, setup_window: bool = False) -> Row:
     known = state == "ok" and isinstance(accelerator, str) and accelerator in ("cpu", "cuda", "rocm")
     extra = {"url_set": bool(url), "paired": paired, "reachable": reachable, "state": state, "chat_on": chat_on,
-             "accelerator": accelerator if known else None}
+             "accelerator": accelerator if known else None, "setup_window": setup_window}
+    if not url and setup_window:
+        return Row("ask", "optional", ASK_FROM_WINDOW, None, (), extra)
     if not url:
         return Row("ask", "optional", "Not set up.", None,
                    (Line("STEWARD_GATEWAY_URL", "STEWARD_GATEWAY_URL=http://gateway:8430", None),), extra)
@@ -109,6 +116,8 @@ def ask_row(*, url: str | None, paired: bool, reachable: bool | None, state: str
         if chat_on:
             return Row("ask", "done", gateway_name.fill("{gateway} is answering. Ask is on."), None, extra=extra)
         return Row("ask", "optional", "Ask is off in this book.", "Turn on", extra=extra)
+    if state == "not_set_up" and setup_window:
+        return Row("ask", "needs", gateway_name.fill(KEY_FROM_WINDOW), "Check again", (), extra)
     if state == "not_set_up":
         return Row("ask", "needs", gateway_name.fill("{gateway} has no Claude key."), "Check again",
                    (Line(CLAUDE_KEY, CLAUDE_KEY + "=sk-ant-…", None, where="gateway"),), extra)
@@ -131,7 +140,11 @@ def email_row(*, eff: dict[str, Effective], configured: bool, last: dict | None,
                extra=extra)
 
 
-def backups_row(*, at: str, last: dict | None, newest: datetime | None, now: datetime, folder: str) -> Row:
+BACKUPS_INSIDE = "Copies are kept inside Docker, beside your books. Choose a folder in Steward's setup window."
+
+
+def backups_row(*, at: str, last: dict | None, newest: datetime | None, now: datetime, folder: str,
+                inside_docker: bool = False) -> Row:
     def when(t: datetime) -> str:
         return at_label(t, now.astimezone(clock.household_tz()).date())
 
@@ -143,6 +156,8 @@ def backups_row(*, at: str, last: dict | None, newest: datetime | None, now: dat
         return Row("backups", "needs", f"The newest copy is from {when(newest)}.", "Edit", extra=extra)
     if last and last["ping_ok"] is False:
         return Row("backups", "needs", "The backup ping didn't go through.", "Edit", extra=extra)
+    if inside_docker:    # a copy that never leaves Docker is lost with it (project 8)
+        return Row("backups", "needs", BACKUPS_INSIDE, "Edit", extra=extra | {"setup_window": True})
     if newest is None:
         if run_at is None:
             return Row("backups", "needs", "Backups are off, and there's no copy yet.", "Edit", extra=extra)
@@ -179,15 +194,20 @@ def clean_origin(origin: str | None) -> str | None:
     return origin if u.scheme in ("http", "https") and host else None
 
 
-def address_row(*, base_url: str, trusted_proxies: str, scheme: str, origin: str | None, peer: str) -> Row:
+def address_row(*, base_url: str, trusted_proxies: str, scheme: str, origin: str | None, peer: str,
+                local: bool = False, setup_window: bool = False) -> Row:
+    """`local`: the request came from a browser on this computer (api/local.py). With phone access on, the base URL is
+    the tailnet name and this computer keeps opening Steward at http://localhost, which needs no change (project 5)."""
     base = base_url
     try:
-        local = urlsplit(base).hostname in LOCAL_HOSTS
+        base_local = urlsplit(base).hostname in LOCAL_HOSTS
     except ValueError:
-        local = False
-    https_ok = base.startswith("https://") or (local and base.startswith("http://"))
+        base_local = False
+    https_ok = base.startswith("https://") or (base_local and base.startswith("http://"))
+    if base.startswith("https://") and local and origin is not None and PC_ORIGIN.fullmatch(origin):
+        return Row("address", "done", f"Steward is at {base}. This computer opens it at {origin}.", None)
     same = origin is not None and origin.rstrip("/") == base.rstrip("/")   # no origin proves nothing (INS-22)
-    seen_ok = scheme == "https" or local
+    seen_ok = scheme == "https" or base_local
     if https_ok and same and seen_ok:
         return Row("address", "done", f"Steward is at {base}.", None)
     if https_ok and origin is None:
@@ -206,7 +226,20 @@ def address_row(*, base_url: str, trusted_proxies: str, scheme: str, origin: str
         detail = f"Steward's address is {base}, but this page is {origin}."
     else:
         detail = "Steward sees plain HTTP from its proxy."
+    if setup_window:    # no settings file to edit: the setup window changes the address
+        return Row("address", "needs", detail, "Check again", (), {"setup_window": True})
     return Row("address", "needs", detail, "Check again", tuple(lines))
+
+
+SPARE_NOT_SAVED = "Not saved yet. It opens a backup if this computer is lost or Docker Desktop is reset."
+
+
+def spare_key_row(shown_at: datetime | None, today: date) -> Row:
+    """The eighth row of an install the setup window made: the spare key, not the key file's mount."""
+    if shown_at is None:
+        return Row("key", "needs", SPARE_NOT_SAVED, "Save", (), {"spare": True})
+    day = shown_at.astimezone(clock.household_tz()).date()
+    return Row("key", "done", f"Saved {day_label(day, today)}.", "Show again", (), {"spare": True})
 
 
 def key_row(*, key_file: Path | None, key_path: Path, data_dir: Path, stat=os.stat) -> Row:

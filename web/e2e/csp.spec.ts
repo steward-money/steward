@@ -28,7 +28,7 @@ test('pages run under the CSP and nothing is blocked', async ({ page }) => {
   const csp = headers['content-security-policy'] ?? '';
   expect(csp).toContain("default-src 'self'");
   expect(csp).toMatch(/script-src 'self' 'sha256-[A-Za-z0-9+/]+=*'/);
-  for (const d of ["require-trusted-types-for 'script'", 'trusted-types celebrate', 'report-uri /api/csp-report', 'report-to csp']) {
+  for (const d of ["require-trusted-types-for 'script'", 'trusted-types celebrate sw', 'report-uri /api/csp-report', 'report-to csp']) {
     expect(csp).toContain(d);
   }
   expect(headers['x-frame-options']).toBe('DENY');

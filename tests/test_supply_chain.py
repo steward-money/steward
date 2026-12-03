@@ -1,6 +1,7 @@
 """The supply chain (public issues #10 and #11). Dependabot proposes updates for every pinned image, action and package
 each week; every OS package a Dockerfile installs is pinned to a version; and the upgrade guide pulls the digest cosign
 verified, never a tag that can move after the check. Claim S8."""
+import fnmatch
 import os
 import re
 import shutil
@@ -56,7 +57,7 @@ def test_dependabot_covers_the_images_the_actions_and_both_lockfiles():
 
 def test_every_folder_with_a_dockerfile_is_watched():
     found = dockerfile_folders()
-    assert {"/", "/deploy/proxy", "/deploy/gateway"} <= found        # the walk sees the ones we know about
+    assert {"/", "/deploy/proxy", "/deploy/gateway", "/deploy/manager"} <= found    # the walk sees the ones we know about
     assert covered()["docker"] == found
 
 
@@ -91,6 +92,30 @@ def test_torch_comes_on_its_own_because_the_gateway_pins_it_by_hand_too():
     (group,) = uv["groups"].values()
     assert hand_pinned <= set(group["exclude-patterns"]), hand_pinned
     assert "torch-rocm.txt" in DEPENDABOT.read_text()
+
+
+def test_both_sqlcipher_packages_are_locked_at_one_version():
+    """x86_64 installs sqlcipher3-binary's wheel; arm64 builds sqlcipher3 from its sdist, whose hash uv.lock pins. The
+    two are one project's releases, so one version means one SQLCipher on both."""
+    locked = {p["name"]: p for p in tomllib.loads((ROOT / "uv.lock").read_text())["package"]}
+    assert locked["sqlcipher3"]["version"] == locked["sqlcipher3-binary"]["version"]
+    assert "sdist" in locked["sqlcipher3"] and "wheels" not in locked["sqlcipher3"]
+    deps = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["dependencies"]
+    assert "sqlcipher3-binary>=0.5; platform_machine != 'aarch64'" in deps
+    assert f"sqlcipher3=={locked['sqlcipher3']['version']}; platform_machine == 'aarch64'" in deps
+
+
+def test_the_sqlcipher_build_backend_is_pinned():
+    """The sdist has only a setup.py, so uv builds it with setuptools; unpinned, that would be whatever is newest."""
+    tool = tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["uv"]
+    assert re.fullmatch(r"setuptools==\d+\.\d+(\.\d+)?", " ".join(tool["build-constraint-dependencies"]))
+
+
+def test_sqlcipher_comes_on_its_own_because_both_builds_move_together():
+    """A grouped uv update that moved one of the two and not the other would fail the test above."""
+    (uv,) = [u for u in dependabot()["updates"] if u["package-ecosystem"] == "uv"]
+    (group,) = uv["groups"].values()
+    assert all(any(fnmatch.fnmatch(n, p) for p in group["exclude-patterns"]) for n in ("sqlcipher3", "sqlcipher3-binary"))
 
 
 # OS packages: a Dockerfile's apk or apt install takes whatever the mirror has that day unless it names a version.
@@ -236,3 +261,9 @@ def test_an_upgrade_moves_a_gpu_gateway_with_git_pull_and_a_rebuild():
     for vendor in ("nvidia", "amd"):
         assert f"docker compose --profile gateway-{vendor} build" in step, vendor
     assert "context:" not in guide() and "commit" not in guide()
+
+
+def test_the_guide_says_the_verified_digest_covers_both_platforms():
+    text = " ".join(guide()[guide().index("## Verify the images"):].split())
+    assert "covers both platforms" in text and "@<platform digest>" in text
+    assert len([b for b in blocks() if b.startswith("cosign verify ")]) == 1          # the command stays as it is

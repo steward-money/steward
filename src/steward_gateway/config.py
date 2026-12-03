@@ -6,6 +6,7 @@ from __future__ import annotations
 import ipaddress
 import os
 import tomllib
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
@@ -27,6 +28,9 @@ COMPOSE_MCP = "Claude Code (mcp = true) can't reach a gateway in compose. Run th
 HOST_RULE_COMPOSE = ("host in gateway.toml must be 0.0.0.0 in compose (inside its container), this machine's Tailscale "
                      "address (100.64.0.0/10) or 127.0.0.1.")
 OLLAMA_RULE_COMPOSE = "ollama_url in gateway.toml must be on this machine or the ollama service, like http://ollama:11434."
+OLLAMA_APP_ENV = "STEWARD_GATEWAY_OLLAMA"
+OLLAMA_APP_URL = "http://host.docker.internal:11434"
+OLLAMA_APP_RULE = 'STEWARD_GATEWAY_OLLAMA must be "app", and only in the gateway\'s Docker image.'
 
 
 class ConfigError(RuntimeError):
@@ -74,6 +78,7 @@ class GatewayConfig:
     mcp_port: int = 8431
     mcp: bool = False                       # Claude Code over MCP (release spec 2026-11-05, section 6): off unless set
     network: str = "tailscale"              # "compose" only in the gateway's Docker image (release spec 2026-11-05, section 7)
+    ollama_app: bool = False                # Ollama's own app on the host: asked for by STEWARD_GATEWAY_OLLAMA=app only
 
     @property
     def env_path(self) -> Path:
@@ -141,7 +146,8 @@ def default_dirs() -> tuple[Path, Path]:
     )
 
 
-def load_config(config_dir: Path | None = None, state_dir: Path | None = None) -> GatewayConfig:
+def load_config(config_dir: Path | None = None, state_dir: Path | None = None,
+                environ: Mapping[str, str] | None = None) -> GatewayConfig:
     if config_dir is None or state_dir is None:      # explicit dirs never consult (or trip) the wrong-user guard
         default_config, default_state = default_dirs()
         config_dir, state_dir = config_dir or default_config, state_dir or default_state
@@ -159,11 +165,17 @@ def load_config(config_dir: Path | None = None, state_dir: Path | None = None) -
     network = data.get("network", "tailscale")
     if not isinstance(network, str) or network not in NETWORKS:
         raise ConfigError(NETWORK_RULE)
+    environ = os.environ if environ is None else environ
+    app = False
+    if OLLAMA_APP_ENV in environ:                    # the compose file sets it; gateway.toml can never name the host
+        if environ[OLLAMA_APP_ENV] != "app" or network != "compose":
+            raise ConfigError(OLLAMA_APP_RULE)
+        app = True
     cfg = GatewayConfig(config_dir, state_dir, host=str(data.get("host", "127.0.0.1")), port=int(data.get("port", 8430)),
                         timezone=str(data.get("timezone", "America/Los_Angeles")),
                         default_model=str(data.get("model", "claude-opus-5-5")),
                         max_cap_cents=int(Decimal(str(data.get("max_cap_dollars", 100))) * 100), prices=prices,
-                        ollama_url=str(data.get("ollama_url", "http://127.0.0.1:11434")),
+                        ollama_url=OLLAMA_APP_URL if app else str(data.get("ollama_url", "http://127.0.0.1:11434")),
                         title_model=str(data.get("title_model", "qwen3.5:9b-q4_K_M")),
                         categorizer_model=str(data.get("categorizer_model", "qwen3.5:9b-q4_K_M")),
                         categorizer_parallel=int(data.get("categorizer_parallel", 4)),
@@ -173,7 +185,7 @@ def load_config(config_dir: Path | None = None, state_dir: Path | None = None) -
                         statement_vision_model=str(data.get("statement_vision_model", "gemma4:12b-it-qat")),
                         statement_page_timeout_s=float(data.get("statement_page_timeout_s", 90)),
                         nas_url=data.get("nas_url"), mcp_port=int(data.get("mcp_port", 8431)), mcp=mcp,
-                        network=network)
+                        network=network, ollama_app=app)
     check(cfg)
     return cfg
 
@@ -194,7 +206,7 @@ def check(cfg: GatewayConfig) -> None:
         if cfg.mcp:
             raise ConfigError(COMPOSE_MCP)
     check_host(cfg.host, cfg.network)
-    check_ollama_url(cfg.ollama_url, cfg.network)
+    check_ollama_url(cfg.ollama_url, cfg.network, cfg.ollama_app)
     if not 1 <= cfg.categorizer_parallel <= 8:
         raise ConfigError("categorizer_parallel in gateway.toml must be from 1 to 8, the same as OLLAMA_NUM_PARALLEL.")
     if not 10 <= cfg.statement_layout_timeout_s <= 600:
@@ -227,8 +239,10 @@ def in_container() -> bool:
     return any(p.exists() for p in CONTAINER_MARKERS)
 
 
-def check_ollama_url(url: str, network: str = "tailscale") -> None:
-    allowed = {"127.0.0.1", "localhost"} | ({"ollama"} if network == "compose" else set())
+def check_ollama_url(url: str, network: str = "tailscale", app: bool = False) -> None:
+    compose = network == "compose"
+    allowed = ({"127.0.0.1", "localhost"} | ({"ollama"} if compose else set())
+               | ({"host.docker.internal"} if app and compose else set()))
     if urlparse(url).hostname not in allowed:
         raise ConfigError(OLLAMA_RULE_COMPOSE if network == "compose"
                           else "ollama_url in gateway.toml must be on this machine (127.0.0.1).")

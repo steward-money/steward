@@ -34,12 +34,13 @@ function importsOf(rel: string): string[] {
   return out;
 }
 
-function firstDownload(): Set<string> {
+function downloadFrom(entry: string): Set<string> {
   const seen = new Set<string>();
   const walk = (f: string) => { if (seen.has(f)) return; seen.add(f); importsOf(f).forEach(walk); };
-  walk('main.tsx');
+  walk(entry);
   return seen;
 }
+const firstDownload = () => downloadFrom('main.tsx');
 
 /** Out of the first download, each loaded when it opens. */
 const LAZY = [
@@ -71,5 +72,30 @@ describe('the first download (WEB-19)', () => {
     expect(specs("import './styles/base.css';")).toEqual(['./styles/base.css']);
     expect(specs("const S = lazyScreen(() => import('./screens/Settings'));")).toEqual([]);
     expect(specs("import type { Me } from './api/types';")).toEqual([]);
+  });
+});
+
+// Project 3a: the setup window is a second entry in this package. Each bundle holds its own screens only.
+describe("the setup window's entry (manager/main.tsx)", () => {
+  const manager = downloadFrom('manager/main.tsx');
+
+  it("carries none of Steward's screens, its API client or its service worker", () => {
+    expect(manager.size).toBeGreaterThan(10);
+    for (const f of ['manager/ManagerApp.tsx', 'ui/scene/SetupFrame.tsx', 'ui/scene/SetupScene.tsx']) expect(manager, f).toContain(f);
+    const forbidden = [...manager].filter((f) => /^(screens|api|frame)\//.test(f) || f === 'App.tsx' || f === 'routes.tsx' || f === 'lib/serviceWorker.ts');
+    expect(forbidden).toEqual([]);
+  });
+
+  it("is not reached from Steward's entry", () => {
+    expect([...firstDownload()].filter((f) => f.startsWith('manager/'))).toEqual([]);
+  });
+});
+
+// Project 5: QR codes are drawn by a local encoder (uqr). Only the screens that draw a code load it.
+describe('the QR encoder', () => {
+  it("is in no entry's first download", () => {
+    expect(read('ui/QrCode.tsx')).toMatch(/from 'uqr'/);
+    expect([...firstDownload()].filter((f) => f === 'ui/QrCode.tsx')).toEqual([]);
+    expect([...downloadFrom('manager/main.tsx')].filter((f) => f === 'ui/QrCode.tsx')).toEqual([]);
   });
 });

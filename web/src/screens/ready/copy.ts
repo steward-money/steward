@@ -3,6 +3,8 @@ import type { RowKey, Status } from './api';
 // The page heading is S_READY in lib/copy.ts.
 export const NEED = (n: number) => (n === 1 ? '1 needs you' : `${n} need you`);
 export const NOTHING_NEEDS = 'Nothing needs you.';
+export { S_SPARE_KEY as SPARE_KEY } from '../../lib/copy';
+export const THIS_COMPUTER = 'This computer';
 export const TITLES: Record<RowKey, string> = { household: 'Your household', money: 'Money coming in', ask: 'Ask', email: 'Email',
   backups: 'Backups', someone: 'Someone you help', address: 'Secure address', key: 'Encryption key' };
 export const STATUS_WORD: Record<Status, string> = { done: 'Done', needs: 'Needs you', optional: 'Optional' };
@@ -27,6 +29,7 @@ export const TIME = 'Time'; export const OFF = 'Off'; export const PING_URL = 'P
 export const COPIES_GO = 'Copies go to {dir}.';
 export const CODE = 'Code'; export const PAIR = 'Pair'; export const PAIR_AGAIN = 'Pair again';
 export const PAIR_AGAIN_Q = 'Pair again?'; export const PAIR_AGAIN_BODY = "Ask stops until it's done.";
+export const CODE_IN_WINDOW = "Steward's setup window shows the code.";
 export const TURN_ON = 'Turn on';
 export const RUNS_ON = { cpu: 'Runs on the CPU.', cuda: 'Runs on an NVIDIA GPU.', rocm: 'Runs on an AMD GPU.' } as const;
 export const FASTER_WITH_GPU = 'A GPU makes it faster';
@@ -40,3 +43,4 @@ export const LAN_GUIDE_LINK = 'How';
 export const LAN_GUIDE = 'https://github.com/steward-money/steward/blob/main/docs/guides/access.md#lan-only';
 export const STEWARD_SETTINGS = "Steward's settings"; export const TIME_ZONE = 'Time zone'; export const GATEWAY_NAME = 'Gateway name';
 export const PASSWORD_AGAIN = 'Enter the password again.';
+export const CHECK_AGAIN_IN_WINDOW = "Check again from Steward's setup window.";

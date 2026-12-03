@@ -1,0 +1,1 @@
+[{"critical":{"identity":{"docker-reference":"ghcr.io/steward-money/steward@sha256:a63a8ebb86c839fcf29772354980ec3c7c0efc67ffdafe80176cd1ee5e3fac05"},"image":{"docker-manifest-digest":"sha256:a63a8ebb86c839fcf29772354980ec3c7c0efc67ffdafe80176cd1ee5e3fac05"},"type":"https://sigstore.dev/cosign/sign/v1"},"optional":{}}]

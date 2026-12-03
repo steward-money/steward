@@ -10,6 +10,8 @@ import hashlib
 import logging
 import os
 import re
+import shutil
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -67,18 +69,28 @@ def _reusable_backup(settings: Settings, dest: Path, master: str) -> Path | None
     """A restart after a crash reuses the newest pre-move backup when steward.db hasn't been touched since it was
     taken, so the move has exactly one backup (Review Focus 1; ledger ruling). A steward.db restored by nas-ops has
     a newer mtime and gets a fresh backup. Writes land in the -wal file first, so its mtime counts too, and a backup
-    that the key doesn't open is not reused."""
-    found = sorted(dest.glob("pre-books-steward-*.db"), key=lambda p: p.stat().st_mtime)
+    that the key doesn't open is not reused. The backup folder is read only through restore's _Run, which follows no
+    link: the backup is copied out that way and the copy is checked, so a link or a second name at its name is never
+    reused."""
+    from steward.services.restore import RestoreRefused, run_in
+    found = sorted(dest.glob("pre-books-steward-*.db"), key=lambda p: p.lstat().st_mtime)
     if not found or not settings.db_path.exists():
         return None
     newest = found[-1]
-    taken = newest.stat().st_mtime
+    taken = newest.lstat().st_mtime
     wal = settings.db_path.with_name(settings.db_path.name + "-wal")
     for live in (settings.db_path, wal):
         if live.exists() and live.stat().st_mtime > taken:
             return None
-    try:     # read-only and immutable: checking the backup must not write to it, not even a journal mode
-        conn = sqlcipher3.connect(f"file:{_sql_path(newest.resolve())}?mode=ro&immutable=1", uri=True)
+    check = Path(tempfile.mkdtemp(prefix="steward-pre-books-check-"))
+    try:
+        try:
+            run_in(dest, newest.name.removeprefix("pre-books-steward-").removesuffix(".db"), settings).copy_named(
+                newest.name, check / "copy.db")
+        except (RestoreRefused, OSError):
+            return None
+        # read-only and immutable: checking the copy writes nothing beside it, not even a journal mode
+        conn = sqlcipher3.connect(f"file:{_sql_path(check / 'copy.db')}?mode=ro&immutable=1", uri=True)
         try:
             conn.execute(f"PRAGMA key = \"x'{master}'\"")
             conn.execute("SELECT count(*) FROM sqlite_master").fetchone()
@@ -86,6 +98,8 @@ def _reusable_backup(settings: Settings, dest: Path, master: str) -> Path | None
             conn.close()
     except sqlcipher3.DatabaseError:
         return None
+    finally:
+        shutil.rmtree(check, ignore_errors=True)
     return newest
 
 

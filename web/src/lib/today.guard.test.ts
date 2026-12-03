@@ -110,6 +110,12 @@ function savedAtSpots(rel: string, text: string): string[] {
 describe("the household's today is the only today (issue #26)", () => {
   it('reads the whole app', () => { expect(FILES.length).toBeGreaterThan(300); });
 
+  it('reads the setup window too, and leaves out only lib/today itself', () => {
+    // The setup window has no household, so lib/today's day there is the computer's own; it still asks lib/today.
+    expect([...ALLOWED]).toEqual(['lib/today.ts']);
+    expect(FILES).toEqual(expect.arrayContaining(['manager/restoreLabel.ts', 'manager/screens/Backups.tsx']));
+  });
+
   it('no screen builds a day or a year from the device clock', () => {
     const found: string[] = [];
     for (const rel of FILES) {

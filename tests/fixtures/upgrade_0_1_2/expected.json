@@ -1,0 +1,11 @@
+{
+  "users": [
+    "alex"
+  ],
+  "books": {
+    "ours": {
+      "accounts": 1,
+      "transactions": 3
+    }
+  }
+}

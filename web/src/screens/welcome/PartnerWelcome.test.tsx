@@ -8,7 +8,7 @@ const fx = vi.hoisted(() => ({ acorn: vi.fn((_o: { motion: string }) => () => {}
 vi.mock('../../celebrate/celebrate', () => fx);
 
 const STATE: WelcomeState = { kind: 'partner', seen: false, inviter: 'Pat', money: { in: true, linked: false, accounts: 1, rows: 9 },
-  waiting: 0, zone_needed: false, step: 'money' };
+  waiting: 0, zone_needed: false, spare_key: { can_save: false, shown_at: null }, step: 'money', phone: { address: null }, pdf: { reads: true } };
 const routes = (state: Partial<WelcomeState> = {}, extra: Record<string, Route> = {}): Record<string, Route> => ({
   '/api/welcome': () => reply({ ...STATE, ...state }), '/api/auth/me': ME, 'POST /api/books/ours/welcome': { ok: true },
   'POST /api/books/mom/welcome': { ok: true }, 'PATCH /api/auth/me': { ok: true }, ...extra,

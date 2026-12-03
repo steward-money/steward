@@ -363,3 +363,60 @@ def test_a_payee_is_matched_whole_and_a_contact_by_its_parts(db, books, ours):
     db.commit()
     idents = load_identifiers(db, ours, (), books.directory, Aliases(db, ours, ()), date(2026, 10, 13))
     assert "Priya" not in red("Did I Zelle Priya?", idents)
+
+
+# --- Labels are not people's names (Ask, 2026-11-24) -----------------------------------------------------------------
+
+ASKED = "What improvements and optimizations would you recommend we make in our finances?"
+
+
+def test_a_household_books_name_is_a_label_so_its_everyday_words_stay_in_the_question(db, books, ours):
+    """A household book named like "Alex and Sam's Finances" turned "our finances" into "our [name]": its name went
+    to the exact pass as a person's, so each part was matched alone. A label's everyday words now stay; the words in
+    it that aren't everyday, such as a name, are still matched alone, in any casing, and the whole label too."""
+    import dataclasses
+    for name in ("Finances", "Family Finances", "Our finances", "Alex and Sam's Finances", "AlexSam Finances"):
+        book = dataclasses.replace(ours, name=name)
+        idents = load_identifiers(db, book, (), books.directory, Aliases(db, book, (), save=False), date(2026, 11, 24))
+        assert red(ASKED, idents) == ASKED, name
+    book = dataclasses.replace(ours, name="Alex and Sam's Finances")
+    idents = load_identifiers(db, book, (), books.directory, Aliases(db, book, (), save=False), date(2026, 11, 24))
+    assert red("Did ALEX spend more than sam's budget?", idents) == "Did [name] spend more than [name]'s budget?"
+    assert red("How are Alex and Sam's finances?", idents) == "How are [name]?"
+    from steward.books.people import Person
+    people = (Person(41, "alexr", "Alex", "manager"),)
+    idents = load_identifiers(db, book, people, books.directory, Aliases(db, book, people, save=False),
+                              date(2026, 11, 24))
+    member = Aliases(db, book, people, save=False).user(41)
+    assert red("Did Alex and Sam check?", idents) == f"Did {member} and [name] check?"   # a member keeps their alias
+    book = dataclasses.replace(ours, name="AlexFinances")
+    idents = load_identifiers(db, book, (), books.directory, Aliases(db, book, (), save=False), date(2026, 11, 24))
+    assert red("Is alex on track with our finances?", idents) == "Is [name] on track with our finances?"
+    hashes = set(turn_hashes(idents, "4" * 32))
+    assert digest("4" * 32, "finances") not in hashes and digest("4" * 32, "alex") in hashes
+
+
+def test_a_parent_books_name_is_the_parents_so_every_part_is_still_matched(idents):
+    """A parent book is named for the parent ("For example: Margaret Ellis"), so its name stays a person's name."""
+    assert red("Is Ellis's house paid off?", idents) == "Is Parent's house paid off?"
+
+
+def test_set_asides_and_nicknames_made_of_everyday_words_name_nobody(db, books, ours):
+    """A set-aside called "Vacation" turned "vacation" into [name] and a nickname "Coffee" turned "coffee" into
+    [payee]. Made only of everyday words, they are left out; one holding a name is still matched as a whole."""
+    from datetime import date as d
+    from steward.db.models import CategorySource, MerchantRule, SetAside, Transaction
+    acct = _plain_account(db)
+    for name in ("Vacation", "Christmas gifts", "Grandma Odette's care"):
+        db.add(SetAside(name=name, kind="one_off", amount_cents=100_00, due_year=2027, due_month=3,
+                        first_month=d(2026, 12, 1)))
+    db.add(MerchantRule(pattern="SQ ZEPHYRA", merchant="Zephyra", category="dining", source=CategorySource.correction,
+                        nickname="Coffee"))
+    db.add(Transaction(account_id=acct.id, posted_at=d(2026, 10, 1), amount_cents=-500, raw_description="POS 1",
+                       merchant="Corner Shop", nickname="Weekend lunches", category="dining",
+                       category_source=CategorySource.none))
+    db.commit()
+    idents = load_identifiers(db, ours, (), books.directory, Aliases(db, ours, ()), date(2026, 11, 24))
+    typed = "Should we save more for vacation and Christmas gifts, and spend less on coffee and weekend lunches?"
+    assert red(typed, idents) == typed
+    assert "Odette" not in red("How is Grandma Odette's care set-aside?", idents)

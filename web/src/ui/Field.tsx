@@ -10,17 +10,19 @@ type Props = {
   error?: ReactNode;
   /** Show the error as an inline Notice (sign-in) instead of small text. */
   notice?: boolean;
+  /** The ids of other text beside the field that describes the control, read with its hint and error. */
+  describedBy?: string;
   children: ReactElement<Record<string, unknown>>;
 };
 
 /** A labelled control. Its error is tied to it (aria-describedby and aria-invalid), so focus on the control reads the
  *  error too (WEB-4). When the error comes from a submit, focus goes to the form's first invalid field; when it comes
  *  any other way (a check as you leave the field, an autosave that failed), the error is said politely once. */
-export function Field({ label, hint, error, notice = false, children }: Props) {
+export function Field({ label, hint, error, notice = false, describedBy: also, children }: Props) {
   const id = useId();
   const hintId = `${id}-hint`;
   const errId = `${id}-err`;
-  const describedBy = [hint ? hintId : '', error ? errId : ''].filter(Boolean).join(' ') || undefined;
+  const describedBy = [hint ? hintId : '', also ?? '', error ? errId : ''].filter(Boolean).join(' ') || undefined;
   const live = useLive();
   const said = useRef<string | null>(null);
   useLayoutEffect(() => {

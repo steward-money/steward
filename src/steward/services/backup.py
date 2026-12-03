@@ -14,10 +14,44 @@ KEEP = 14
 GONE_DAYS = 14
 KEY_INSIDE = ("The backup folder {folder} holds the encryption key ({key}). Choose one that doesn't, so a backup alone "
               "opens nothing.")
+# steward_manager/update.py keeps the same words, to tell this answer from a backup that failed.
+NOTHING = "Nothing was backed up, since nobody has an account yet."
+
+
+class NothingToBackUp(Exception):
+    """An install with no account isn't backed up (simple install 3c): a copy of it would be the newest run and refuse
+    the spare key on a new computer, and push an old computer's run out of the 14 kept. Nothing was wrong."""
+
+    def __init__(self) -> None:
+        super().__init__(NOTHING)
 
 
 def _stamp() -> str:
     return datetime.now().strftime("%Y%m%d-%H%M%S")
+
+
+def _named(p: Path) -> bool:
+    """Something at `p` that isn't a folder, a link to one included: a run's name is listed by what is there, and
+    restore refuses the run when it isn't a plain file (services/restore.py, _Run)."""
+    return p.is_symlink() or (p.exists() and not p.is_dir())
+
+
+def list_runs(folder: Path) -> list[dict]:
+    """The runs in a backup folder, newest first: a stamp that has a steward-directory-<stamp>.db. Names only; no copy
+    is opened. made_at reads the stamp in the container's local zone, as _stamp wrote it."""
+    if not folder.is_dir():
+        return []
+    pat = re.compile(r"^steward-directory-(\d{8}-\d{6})\.db$")
+    stamps = sorted((m.group(1) for p in folder.iterdir() if (m := pat.match(p.name)) and _named(p)), reverse=True)
+    out = []
+    for st in stamps:
+        try:
+            at = datetime.strptime(st, "%Y%m%d-%H%M%S").astimezone()
+        except ValueError:
+            continue
+        files = sum(1 for p in folder.iterdir() if re.fullmatch(rf"steward-.+-{st}\.db", p.name) and _named(p))
+        out.append({"stamp": st, "made_at": at.isoformat(), "files": files})
+    return out
 
 
 def _check(dest_dir: Path, key_path: Path | None = None) -> None:
@@ -26,7 +60,6 @@ def _check(dest_dir: Path, key_path: Path | None = None) -> None:
         raise ValueError("Backup folder must be an absolute path without quote characters.")
     if key_path is not None and key_path.resolve().is_relative_to(dest_dir.resolve()):
         raise ValueError(KEY_INSIDE.format(folder=dest_dir, key=key_path))
-    dest_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
 
 
 def _prune(dest_dir: Path, prefix: str, keep: int) -> None:
@@ -91,8 +124,13 @@ def mirror_files(src: Path, dest: Path, now: datetime | None = None) -> int:
 
 
 def backup_all(books, dest_dir: Path, keep: int = KEEP) -> tuple[list[Path], list[str]]:
-    """The directory first, then each available book. A book that can't be opened is skipped and said."""
+    """The directory first, then each available book. A book that can't be opened is skipped and said. Every backup
+    goes through here, so an install with no account is never backed up: NothingToBackUp, with nothing written."""
+    from steward.auth.setup_link import has_people_in
     _check(dest_dir, books.settings.key_path)
+    if not has_people_in(books.directory):
+        raise NothingToBackUp()
+    dest_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     stamp = _stamp()
     written = [backup_engine(books.directory, dest_dir, "steward-directory", stamp, keep)]
     skipped: list[str] = []

@@ -6,6 +6,8 @@ import sys
 import tomllib
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -23,7 +25,7 @@ def test_the_nas_app_has_no_anthropic_dependency():
     p = _pyproject()
     assert "anthropic" not in {_name(d) for d in p["project"]["dependencies"]}
     groups = p["dependency-groups"]
-    assert "anthropic==2.8.0" in groups["gateway"]
+    assert "anthropic==2.12.0" in groups["gateway"]
     assert {"include-group": "gateway"} in groups["dev"]
     for heavy in ("gliner", "presidio-analyzer", "torch"):
         assert heavy not in {_name(d) for d in p["project"]["dependencies"]}
@@ -64,9 +66,30 @@ def test_both_entry_points_are_declared():
                                                   "steward-gateway": "steward_gateway.cli:app"}
 
 
-def test_four_packages_are_built():
+def test_five_packages_are_built():
     wheel = _pyproject()["tool"]["hatch"]["build"]["targets"]["wheel"]
-    assert wheel["packages"] == ["src/steward", "src/steward_boundary", "src/steward_gateway", "src/steward_pdf"]
+    assert wheel["packages"] == ["src/steward", "src/steward_boundary", "src/steward_gateway", "src/steward_pdf",
+                                 "src/steward_manager"]
+
+
+def test_the_manager_imports_only_the_standard_library_and_its_own_group():
+    """Simple install 3a: the manager's image installs only the `manager` group, so it may import nothing else; and it
+    never imports Steward, the gateway, the PDF reader or the boundary."""
+    assert {_name(d) for d in _pyproject()["dependency-groups"]["manager"]} == {"fastapi", "uvicorn", "httpx2"}
+    allowed = set(sys.stdlib_module_names) | {"steward_manager", "fastapi", "starlette", "uvicorn", "httpx2",
+                                              "pydantic"}
+    paths = sorted((ROOT / "src" / "steward_manager").rglob("*.py"))
+    assert paths
+    for path in paths:
+        for name in _imports(path):
+            assert name.split(".")[0] in allowed, f"{path} imports {name}"
+
+
+def test_nothing_imports_the_manager():
+    for package in ("steward", "steward_boundary", "steward_gateway", "steward_pdf"):
+        for path in sorted((ROOT / "src" / package).rglob("*.py")):
+            for name in _imports(path):
+                assert name.split(".")[0] != "steward_manager", f"{path} imports {name}"
 
 
 def test_the_pdf_package_imports_nothing_from_either_side():
@@ -101,9 +124,19 @@ def test_the_child_never_loads_the_nas_package():
 def test_the_default_run_skips_perf_models_and_live():
     opts = _pyproject()["tool"]["pytest"]["ini_options"]
     assert opts["addopts"] == "-m 'not perf and not models and not live'"
-    assert {m.split(":")[0] for m in opts["markers"]} == {"perf", "models", "live", "real_clock"}
+    assert {m.split(":")[0] for m in opts["markers"]} == {"perf", "models", "live", "real_clock", "confined_child"}
 
 
 def test_secrets_are_ignored():
     lines = (ROOT / ".gitignore").read_text().splitlines()
     assert {"*.env", "*.token", "history.key"} <= set(lines)
+
+
+@pytest.mark.real_clock
+def test_the_release_date_is_for_this_version():
+    from datetime import date
+
+    import steward
+    from steward import clock
+    version, day = steward.RELEASED
+    assert version == steward.__version__ and date.fromisoformat(day) <= clock.today()

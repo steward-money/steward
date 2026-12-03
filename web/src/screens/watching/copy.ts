@@ -116,3 +116,4 @@ export const OTHER_CHARGE = 'The other charge';
 export const LAST_MONTH = "Last month's charge";
 // Ruling 7: a missed premium never closes itself (decision 6), so Expected tells the person what to fix.
 export const PREMIUM_EXPECTED_NOTE = 'Expected here means "not due this month". If the premium changed (paid yearly, a new amount, a new account), edit the item so the check looks for the right payment.';
+export const NO_EMAIL_LINE = "No email address yet.";

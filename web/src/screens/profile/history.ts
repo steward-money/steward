@@ -11,26 +11,26 @@ import {
 import { bpToRate } from './home';
 
 export type FactKind = 'date' | 'month' | 'dollars' | 'percent' | 'rate' | 'state' | 'filing';
-export type FactField = { key: string; label: string; kind: FactKind };
+export type FactField = { fact: string; label: string; kind: FactKind };
 
 const ABOUT = (names: Names): FactField[] => [
-  { key: 'jr.dob', label: THEIR_BIRTHDAY.replace('{name}', names.jr), kind: 'date' },
-  { key: 'spouse.dob', label: THEIR_BIRTHDAY.replace('{name}', names.spouse), kind: 'date' },
-  { key: 'state', label: STATE, kind: 'state' },
-  { key: 'filing_status', label: FILING, kind: 'filing' },
+  { fact: 'jr.dob', label: THEIR_BIRTHDAY.replace('{name}', names.jr), kind: 'date' },
+  { fact: 'spouse.dob', label: THEIR_BIRTHDAY.replace('{name}', names.spouse), kind: 'date' },
+  { fact: 'state', label: STATE, kind: 'state' },
+  { fact: 'filing_status', label: FILING, kind: 'filing' },
 ];
 const PAY = (names: Names): FactField[] => [
-  { key: 'jr.salary_cents', label: PAY_SALARY.replace('{jr}', names.jr), kind: 'dollars' },
-  { key: 'jr.k401_pct_bp', label: PAY_K401, kind: 'percent' },
-  { key: 'jr.k401_roth_share_bp', label: PAY_ROTH, kind: 'percent' },
-  { key: 'employer.match_rate_bp', label: MATCH_RATE, kind: 'percent' },
-  { key: 'employer.match_cap_bp', label: MATCH_CAP, kind: 'percent' },
+  { fact: 'jr.salary_cents', label: PAY_SALARY.replace('{jr}', names.jr), kind: 'dollars' },
+  { fact: 'jr.k401_pct_bp', label: PAY_K401, kind: 'percent' },
+  { fact: 'jr.k401_roth_share_bp', label: PAY_ROTH, kind: 'percent' },
+  { fact: 'employer.match_rate_bp', label: MATCH_RATE, kind: 'percent' },
+  { fact: 'employer.match_cap_bp', label: MATCH_CAP, kind: 'percent' },
 ];
 const HOME: FactField[] = [
-  { key: 'home.value_cents', label: HOME_VALUE, kind: 'dollars' },
-  { key: 'mortgage.rate_bp', label: RATE, kind: 'rate' },
-  { key: 'mortgage.payment_cents', label: PAYMENT, kind: 'dollars' },
-  { key: 'mortgage.payoff_date', label: PAID_OFF_BY, kind: 'month' },
+  { fact: 'home.value_cents', label: HOME_VALUE, kind: 'dollars' },
+  { fact: 'mortgage.rate_bp', label: RATE, kind: 'rate' },
+  { fact: 'mortgage.payment_cents', label: PAYMENT, kind: 'dollars' },
+  { fact: 'mortgage.payoff_date', label: PAID_OFF_BY, kind: 'month' },
 ];
 
 /** The facts a section writes, for Earlier values on its card (spec, The card); null when its answers aren't facts. */
@@ -38,7 +38,7 @@ export function sectionFacts(section: SectionKey, names: Names): FactField[] | n
   switch (section) {
     case 'you': return [...ABOUT(names), ...PAY(names)];
     case 'home': return HOME;
-    case 'benefits': return [{ key: 'health.premium_cents', label: HEALTH_PREMIUM, kind: 'dollars' }];
+    case 'benefits': return [{ fact: 'health.premium_cents', label: HEALTH_PREMIUM, kind: 'dollars' }];
     default: return null;
   }
 }

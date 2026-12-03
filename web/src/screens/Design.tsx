@@ -7,17 +7,30 @@ import { Card } from '../ui/Card';
 import { EmptyState } from '../ui/EmptyState';
 import { Field } from '../ui/Field';
 import { IconLabel } from '../ui/IconLabel';
+import { MachineCheck } from '../ui/machineCheck/MachineCheck';
+import type { MachineCheckData } from '../ui/machineCheck/contract';
 import { Money } from '../ui/Money';
 import { NAV_ITEMS, Nav } from '../ui/Nav';
 import { Notice } from '../ui/Notice';
 import { Sheet } from '../ui/Sheet';
 import { Skeleton } from '../ui/Skeleton';
 import { Sparkline } from '../ui/Sparkline';
+import { DrawnCheck } from '../ui/scene/DrawnCheck';
+import { SetupScene } from '../ui/scene/SetupScene';
 
 // 90 literal-ish demo points: a gentle climb with a wobble, in cents.
 const DEMO_POINTS = Array.from({ length: 90 }, (_, i) => 118_400_000 + i * 70_000 + Math.round(Math.sin(i / 5) * 900_000));
 
-const SIZES = ['s', 'm', 'l', 'xl'] as const;
+const EST = { kind: 'estimate' } as const;
+const MACHINE_SAMPLE: MachineCheckData = { state: 'measured', rows: [
+  { feature: 'Steward', pace: 'swift', number_text: 'Opens in under a second', basis: EST },
+  { feature: 'Reading PDFs', pace: 'unhurried', number_text: 'About a minute a statement', basis: EST },
+  { feature: 'Hiding names', pace: 'brisk', number_text: 'A few seconds a page', basis: EST },
+  { feature: 'Ask', pace: 'later', number_text: '' },
+  { feature: 'Reading photos', pace: 'cannot', number_text: '', needs_text: 'Needs a graphics card' },
+] };
+
+const SIZES =['s', 'm', 'l', 'xl'] as const;
 const noop = () => {};
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -46,6 +59,20 @@ function Specimens() {
           <Acorn face="win" size={48} label="fall" season="fall" />
           <Acorn face="win" size={48} label="snow" season="snow" />
         </div>
+      </Section>
+
+      <Section title="Setup scene">
+        <div className="design__scenes">
+          <SetupScene light="dark" />
+          <SetupScene light="warming" />
+          <SetupScene light="lit" />
+          <SetupScene light="lit" path acorn />
+          <DrawnCheck drawn />
+        </div>
+      </Section>
+
+      <Section title="Machine check">
+        <MachineCheck data={MACHINE_SAMPLE} />
       </Section>
 
       <Section title="Money">

@@ -33,6 +33,7 @@ def _line(client, sid):
     return next(x for x in client.get("/api/b/ours/import/statements").json()["statements"] if x["id"] == sid)
 
 
+@pytest.mark.confined_child
 def test_a_new_brokerage_waits_for_looks_right_then_the_next_reads_alone(app, jr, db):
     from datetime import date
     from steward_gateway.evals.statement_set import build
@@ -48,6 +49,7 @@ def test_a_new_brokerage_waits_for_looks_right_then_the_next_reads_alone(app, jr
     assert db.scalar(select(StatementLayout.kind)) == "investment"
 
 
+@pytest.mark.confined_child
 def test_holdings_review_counts_the_gap_to_the_total_down(app, jr, db):
     answering(app, StandIn(answer=lambda sent, hint: pdf("fidelity_brokerage")[1].layout))
     sid = _read(app, jr, "off.pdf", pdf("fidelity_brokerage", "off")[0])
@@ -62,6 +64,7 @@ def test_holdings_review_counts_the_gap_to_the_total_down(app, jr, db):
         assert jr.post(f"/api/b/ours/import/statements/{sid}/holdings", json=body).status_code in (409, 422)
 
 
+@pytest.mark.confined_child
 def test_a_holding_removed_twice_is_refused_so_restore_still_puts_it_back(app, jr):
     answering(app, StandIn(answer=lambda sent, hint: pdf("fidelity_brokerage")[1].layout))
     sid = _read(app, jr, "off.pdf", pdf("fidelity_brokerage", "off")[0])
@@ -72,6 +75,7 @@ def test_a_holding_removed_twice_is_refused_so_restore_still_puts_it_back(app, j
     assert (r.status_code, r.json()["holdings"][0]["state"]) == (200, "read")
 
 
+@pytest.mark.confined_child
 def test_a_loan_waits_in_layout_and_reads_its_principal(app, jr):
     answering(app, StandIn())
     sid = _read(app, jr, "mortgage.pdf", pdf("mortgage")[0])
@@ -83,6 +87,7 @@ def test_a_loan_waits_in_layout_and_reads_its_principal(app, jr):
         "not_statement"
 
 
+@pytest.mark.confined_child
 def test_a_learned_loan_with_no_period_and_gateway_away_says_no_period(app, jr, db):
     from datetime import date
     from steward_gateway.evals.statement_set import build
@@ -93,6 +98,7 @@ def test_a_learned_loan_with_no_period_and_gateway_away_says_no_period(app, jr, 
     assert (line["state"], line["error"]) == ("error", "no_period")
 
 
+@pytest.mark.confined_child
 def test_a_scan_of_an_investment_account_asks_for_positions(app, jr, db):
     truth = pdf("vanguard_ira")[1]
     stand_in = answering(app, StandIn(pages=truth_answers(truth)), features=("layout", "holdings", "scan"))
@@ -107,6 +113,7 @@ def test_a_scan_of_an_investment_account_asks_for_positions(app, jr, db):
     assert (s.state, s.gap_cents, len(json.loads(s.holdings))) == ("ready", 0, len(truth.holdings))
 
 
+@pytest.mark.confined_child
 @pytest.mark.parametrize(("features", "update"), [(("layout", "scan"), True), (("layout", "holdings", "scan"), False)])
 def test_a_scan_read_for_rows_because_gateway_lacks_holdings_says_it_needs_an_update(app, jr, db, features, update):
     truth = pdf("vanguard_ira")[1]
@@ -162,6 +169,7 @@ def _body(sid, account_id):
             "simplefin_include": []}
 
 
+@pytest.mark.confined_child
 def test_an_investment_statement_saves_its_holdings_and_balance(app, jr, db):
     answering(app, StandIn())
     ira = make_account(db, "Brokerage", type="brokerage_taxable")
@@ -185,6 +193,7 @@ def test_an_investment_statement_saves_its_holdings_and_balance(app, jr, db):
     assert db.get(BalanceSnapshot, (ira.id, truth.period[1])).balance_cents == truth.closing_cents
 
 
+@pytest.mark.confined_child
 def test_a_day_with_holdings_is_kept_and_said(app, jr, db):
     from steward.services.holdings import Position, replace_holdings
     answering(app, StandIn())
@@ -203,6 +212,7 @@ def test_a_day_with_holdings_is_kept_and_said(app, jr, db):
     assert db.scalar(select(PositionsImport)) is None
 
 
+@pytest.mark.confined_child
 def test_undo_removes_holdings_and_an_unchanged_snapshot(app, jr, db):
     answering(app, StandIn())
     ira = make_account(db, "Brokerage", type="brokerage_taxable")
@@ -236,6 +246,7 @@ def _same_day_pair(app, jr, db):
     return acct, [{"id": first, "account_id": acct.id, "include": []}, {"id": second, "account_id": acct.id, "include": []}]
 
 
+@pytest.mark.confined_child
 def test_undo_of_the_kept_statement_leaves_the_writers_holdings(app, jr, db):
     acct, statements = _same_day_pair(app, jr, db)
     r = commit(jr, statements)
@@ -254,6 +265,7 @@ def test_undo_of_the_kept_statement_leaves_the_writers_holdings(app, jr, db):
     assert db.scalar(select(PositionsImport.rolled_back_at)) is not None
 
 
+@pytest.mark.confined_child
 def test_a_same_day_pair_previews_one_written_and_one_kept(app, jr, db):
     acct, statements = _same_day_pair(app, jr, db)
     body = {"batch": None, "files": [], "statements": statements, "simplefin_include": []}
@@ -265,6 +277,7 @@ def test_a_same_day_pair_previews_one_written_and_one_kept(app, jr, db):
     assert r.json()["imported"] == p["writes"]
 
 
+@pytest.mark.confined_child
 def test_a_loan_saves_its_principal_negative(app, jr, db):
     answering(app, StandIn())
     loan = make_account(db, "Mortgage", type="mortgage")
@@ -277,6 +290,7 @@ def test_a_loan_saves_its_principal_negative(app, jr, db):
     assert db.scalar(select(ImportBatch.snapshot_cents)) == -truth.closing_cents and db.scalar(select(PositionsImport)) is None
 
 
+@pytest.mark.confined_child
 def test_a_parent_books_inventory_shows_the_statements_holdings(app, client, ddb, margaret, mdb, books):
     from steward.db.models import InventoryItem
     login(client, "jr")
@@ -295,6 +309,7 @@ def test_a_parent_books_inventory_shows_the_statements_holdings(app, client, ddb
     assert got["as_of"] == pdf("vanguard_ira")[1].period[1].isoformat() and len(got["rows"]) == 3
 
 
+@pytest.mark.confined_child
 def test_the_investment_page_names_the_statement(app, jr, db):
     answering(app, StandIn())
     acct = make_account(db, "Brokerage", type="brokerage_taxable")

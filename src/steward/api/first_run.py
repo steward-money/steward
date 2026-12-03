@@ -1,8 +1,8 @@
 """Release spec 2026-11-05, section 6: until the first person exists, Steward answers only its health check, the
-setup routes and the page's own files (GET and HEAD outside /api: the shell holds no data, and /setup must load).
-Every other route is 503 with the line that says what to do, which RequireAuth shows on any screen. Pure ASGI, inside
-the security headers and the origin check. The check is one read per request until someone exists; from then on the
-gate stays open without asking."""
+setup routes, the password check the setup page's meter asks (simple install spec 7.4), and the page's own files (GET
+and HEAD outside /api: the shell holds no data, and /setup must load). Every other route is 503 with the line that
+says what to do, which RequireAuth shows on any screen. Pure ASGI, inside the security headers and the origin check.
+The check is one read per request until someone exists; from then on the gate stays open without asking."""
 import json
 from collections.abc import Callable
 
@@ -14,6 +14,8 @@ READS = frozenset({"GET", "HEAD"})
 
 def passes(method: str, path: str) -> bool:
     if path == "/api/health" or path == "/api/setup" or path.startswith("/api/setup/"):
+        return True
+    if method == "POST" and path == "/api/password-check":     # the setup page's meter (spec 7.4)
         return True
     return method in READS and not (path == "/api" or path.startswith("/api/"))
 

@@ -16,11 +16,12 @@ The `tailscale` profile publishes no port. Tailscale reaches Steward from inside
 
 ## Volumes and folders
 
-Steward's own data is the `./data` folder beside `compose.yml`, mounted at `/data` in the container. Its owner must be uid 1000, the user the image runs as.
+Steward's own data is mounted at `/data` in the container. New installs keep it in the `steward-data` volume (`STEWARD_DATA_VOLUME` in `.env`). An install that does not set it uses the `./data` folder beside `compose.yml`, whose owner must be uid 1000, the user the image runs as.
 
 | Name | What it holds |
 |---|---|
-| `./data` | `directory.db` (who can sign in, and the list of books), `steward.db` (the first book), `books/` (every other book), `steward.key` (the encryption key, unless `STEWARD_KEY_FILE` puts it elsewhere) and `backups/`. |
+| `steward-data` | The same files as `./data` below, in a Docker volume, for installs that set `STEWARD_DATA_VOLUME=steward-data`. |
+| `./data` | The data folder for installs that do not set the volume: `directory.db` (who can sign in, and the list of books), `steward.db` (the first book), `books/` (every other book), `steward.key` (the encryption key, unless `STEWARD_KEY_FILE` puts it elsewhere) and `backups/`. |
 | `./tailscale/serve.json` | The Tailscale profile's settings for what it shows. Mounted read-only. |
 | `tailscale-state` | The Tailscale node's identity, so it stays the same machine after a restart. |
 | `caddy-data` | The proxy's certificates. |
@@ -34,7 +35,8 @@ Backups go to `backups` in the data folder unless `STEWARD_BACKUP_DIR` says othe
 
 ## Removing Steward
 
-- `docker compose down` stops and removes the containers. The data folder, the backups and the key stay where they are.
-- Delete the data folder and the backups folder yourself when you want the books gone. The key goes with the data folder unless `STEWARD_KEY_FILE` points elsewhere.
+- `docker compose down` stops and removes the containers. The data folder or volume, the backups and the key stay where they are.
+- On a volume install the books, the key and the default backups are all in `steward-data`, so `docker volume rm <folder>_steward-data` deletes all three at once, and so does `docker compose down -v`, along with every other named volume. Copy the key and a backup out first, with `docker compose cp steward:/data/steward.key ./steward.key` and `docker compose cp steward:/data/backups ./backups`, or keep backups on another disk (`STEWARD_BACKUP_DIR`).
+- On a `./data` install, delete the data folder and the backups folder yourself when you want the books gone. The key goes with the data folder unless `STEWARD_KEY_FILE` points elsewhere.
 - The named volumes stay too. List them with `docker volume ls`, then remove each one with `docker volume rm`. Compose prefixes the names with the folder's name, so `caddy-data` is `<folder>_caddy-data`.
 - For the demo, `docker compose -f compose.demo.yml down -v` removes the containers and `demo-data` together.

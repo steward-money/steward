@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.dockerfile_run import arm64_segments, run_step
 from tests.gateway.license_values import LICENSE_VALUES
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,7 +43,12 @@ def test_the_bases_are_pinned_and_the_same_as_the_app_images(name):
 def test_torch_is_the_cpu_build_of_the_locked_version_pinned_by_hash():
     version = next(p["version"] for p in locked() if p["name"] == "torch")
     reqs = [l for l in (GW / "torch-cpu.txt").read_text().splitlines() if l.strip() and not l.startswith("#")]
-    assert len(reqs) == 1 and re.fullmatch(rf"torch=={re.escape(version)}\+cpu --hash=sha256:[0-9a-f]{{64}}", reqs[0])
+    assert len(reqs) == 1
+    assert re.fullmatch(rf"torch=={re.escape(version)}\+cpu --hash=sha256:[0-9a-f]{{64}} --hash=sha256:[0-9a-f]{{64}}", reqs[0])
+    hashes = re.findall(r"--hash=sha256:([0-9a-f]{64})", reqs[0])
+    assert len(set(hashes)) == 2 and hashes[0].startswith("5a6363") and hashes[0].endswith("711f")
+    comments = " ".join(l for l in (GW / "torch-cpu.txt").read_text().splitlines() if l.startswith("#"))
+    assert "x86_64" in comments and "aarch64" in comments
     for flag in (f"--index-url {CPU_INDEX}", "--no-deps", "--require-hashes", "-r torch-cpu.txt"):
         assert flag in dockerfile(), flag
 
@@ -158,3 +164,16 @@ def test_the_rocm_image_swaps_torch_for_the_locked_versions_rocm_build():
     names = {re.match(r"([A-Za-z0-9_.-]+)==", l)[1].lower().replace("_", "-") for l in reqs}
     assert re.match(rf"torch=={re.escape(version)}\+rocm7\.2 ", next(l for l in reqs if l.startswith("torch==")))
     assert not (names - {"torch"}) & {p["name"] for p in locked()}     # never a second copy of a locked package
+
+
+def test_the_gateway_builds_sqlcipher_the_same_way_as_the_app():
+    app = arm64_segments(run_step(ROOT / "Dockerfile", "uv sync"))
+    assert arm64_segments(run_step(GW / "Dockerfile", "uv sync")) == app
+
+
+def test_the_short_eval_set_ships_in_the_gateway_image():
+    short = ROOT / "src" / "steward_gateway" / "evals" / "short_set.jsonl"
+    assert short.exists()
+    assert re.search(r"^COPY src \./src$", dockerfile(), re.M)
+    ignore = (ROOT / ".dockerignore").read_text() if (ROOT / ".dockerignore").exists() else ""
+    assert "jsonl" not in ignore

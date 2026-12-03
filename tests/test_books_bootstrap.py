@@ -207,3 +207,19 @@ def test_a_restart_reuses_the_backup_when_the_live_file_is_untouched(settings):
     assert bootstrap.backup_before_books(settings, key) == older
     assert sorted(p.name for p in older.parent.iterdir()) == names      # exactly one backup
     assert not settings.db_path.with_name(settings.db_path.name + "-wal").exists()
+
+
+@pytest.mark.parametrize("how", ["symlink", "hardlink"])
+def test_a_pre_books_backup_that_is_a_link_is_not_reused(settings, tmp_path_factory, how):
+    """The backup folder is read only through restore's _Run (class A of 3c): a link planted at the pre-move copy's
+    name is never followed, so that copy is taken again rather than reused."""
+    key, backup = _take_backup(settings)
+    outside = tmp_path_factory.mktemp("outside") / backup.name
+    if how == "symlink":
+        backup.rename(outside)
+        backup.symlink_to(outside)
+    else:
+        os.link(backup, outside)
+    then = backup.lstat().st_mtime
+    os.utime(settings.db_path, (then - 100, then - 100))
+    assert bootstrap._reusable_backup(settings, backup.parent, key) is None

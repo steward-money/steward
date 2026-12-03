@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from steward import deps
 from steward.api.body import bad, json_object
+from steward.api.install import NO_ADDRESS
 from steward.books.history import names_for
 from steward.db.models import Flag, InventoryItem, MailOutbox, WatchKnown
 from steward.deps import BookContext, book_db, not_recorded, open_book, parent_only, recorded, viewer_ok
@@ -86,7 +87,7 @@ def view(request: Request, db: Session, ctx: BookContext) -> dict:
         "people": [{"user_id": m.user_id, "name": m.name, "role": m.role, "role_label": m.role.capitalize(),
                     "urgent": switches[m.user_id][0], "summary": switches[m.user_id][1],
                     "can_change": ctx.is_manager and (m.user_id == ctx.user_id or m.role == "viewer"),
-                    "is_me": m.user_id == ctx.user_id} for m in people],
+                    "is_me": m.user_id == ctx.user_id, "has_email": m.email is not None} for m in people],
         "can_edit": ctx.is_manager,
     }
 
@@ -206,6 +207,8 @@ def test_email(request: Request, db: Session = Depends(book_db), ctx: BookContex
     me = next(m for m in members(request.app.state.books.directory, ctx.book.id) if m.user_id == ctx.user_id)
     body = (f"This is a test email from Steward for {ctx.book.name}. Urgent emails and the daily summary come from "
             f"this address.\n\nChange who gets them in Settings → Watching.")
+    if me.email is None:
+        raise bad(NO_ADDRESS, 409, field="email")
     try:
         mailer.send(me.email, TEST_SUBJECT, body)
     except Exception as e:  # noqa: BLE001 - the server's reason is shown as is (README screen 5)

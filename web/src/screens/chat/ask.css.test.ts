@@ -31,6 +31,13 @@ describe('ask.css', () => {
     expect(rule(ask, '.askp')).toContain('max-width: 760px');
   });
 
+  it('a turn is one column: the page sets the width, and nothing in a turn narrows itself inside it', () => {
+    // The answer once kept the 480 px panel's 62ch inside the 760 px page, so on a laptop it stopped short of the
+    // question's right edge (e2e chat.spec.ts, sharesOneColumn, measures it). The bubble's own 88% is its shape.
+    const body = stripComments(ask);
+    for (const sel of ['.convo, .turn', '.amsg', '.amsg__foot', '.steps']) expect(rule(body, sel)).not.toMatch(/max-width/);
+  });
+
   it('uses design tokens only: every colour and every var() is defined', () => {
     const body = stripComments(ask);
     expect(body).not.toMatch(/#[0-9a-f]{3,8}\b/i);

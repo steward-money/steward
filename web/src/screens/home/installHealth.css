@@ -1,0 +1,6 @@
+.install-health { display: flex; flex-direction: column; gap: var(--s-3); }
+.install-health h2 { margin: 0; color: var(--ink); font-size: inherit; font-weight: 600; }
+.install-health p { margin: 0; }
+.install-health__line { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2); }
+.install-health__actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); }
+.install-health .setup-window-help { align-self: stretch; }

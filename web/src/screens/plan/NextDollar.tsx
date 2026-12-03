@@ -1,7 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, Circle, CircleCheck, CircleDashed, CircleHelp, CircleSlash, Clock, type LucideIcon } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import { api, json, patch } from '../../api/client';
+import { api, patch } from '../../api/client';
+import { postFact } from '../../api/facts';
 import { useCanEdit } from '../../book/BookContext';
 import { Button } from '../../ui/Button';
 import { Field } from '../../ui/Field';
@@ -97,7 +98,7 @@ function PayrollEntry({ payroll, onSaved }: { payroll: { key: string; cents: num
     setBusy(true);
     setError(null);
     try {
-      await api('/api/facts', json({ key: payroll.key, value: String(c.value) }));
+      await postFact(payroll.key, String(c.value));
       await onSaved();
     } catch (x) {
       setError((x as Error).message);
@@ -129,8 +130,8 @@ function SettingsForm({ settings, onDone, onSaved }: { settings: NextDollarData[
     setBusy(true);
     setError({});
     try {
-      await api('/api/facts', json({ key: 'next_dollar.cash_months', value: String(m) }));
-      await api('/api/facts', json({ key: 'next_dollar.debt_rate_bp', value: String(bp) }));
+      await postFact('next_dollar.cash_months', String(m));
+      await postFact('next_dollar.debt_rate_bp', String(bp));
       await onSaved();
       onDone();
     } catch (x) {
@@ -168,7 +169,7 @@ export function NextDollar() {
     setHsaBusy(true);
     setHsaError(null);
     try {
-      await api('/api/facts', json({ key: 'health.hsa_plan', value }));
+      await postFact('health.hsa_plan', value);
       await refresh();
     } catch (x) {
       setHsaError((x as Error).message);

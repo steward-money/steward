@@ -81,9 +81,10 @@ def make_person(ddb: Session, username: str, memberships=(), password="pw-one-tw
     return u
 
 
-def login(client, username: str, password="pw-one-two-3") -> None:
+def login(client, username: str, password="pw-one-two-3", headers=None) -> None:
+    """`headers`: sign in as a request with them would (a Host of localhost takes the plain cookie names)."""
     client.cookies.clear()
-    r = client.post("/api/auth/login", json={"username": username, "password": password})
+    r = client.post("/api/auth/login", json={"username": username, "password": password}, headers=headers)
     assert r.status_code == 200, r.text
 
 

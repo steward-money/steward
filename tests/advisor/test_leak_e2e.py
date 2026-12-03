@@ -420,9 +420,9 @@ def test_the_nas_connects_to_nothing_but_the_gateway(tmp_path, books, world, mon
     with gateway_rig(tmp_path, ScriptedModel()) as rig:
         env = env_for(books, book, jr, rig.client)
         prep = start_turn(env, "How much is in savings?")
-        monkeypatch.setattr(socket.socket, "connect", spy)
-        events = list(run_turn(env, prep))
-        monkeypatch.undo()
+        with monkeypatch.context() as m:
+            m.setattr(socket.socket, "connect", spy)
+            events = list(run_turn(env, prep))
         port = int(rig.url.rsplit(":", 1)[1])
     assert events[-1]["stop"] == "end_turn"
     assert seen and {a[1] for a in seen} == {port}

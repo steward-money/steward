@@ -245,7 +245,9 @@ def create_gateway_app(cfg: GatewayConfig, *, detectors=None, client=None, ledge
                 "categorizer": await st.categorizer.ready(), "chat_stopped": stopped(), "mcp": cfg.mcp,
                 "budget": st.ledger.state(now(), cfg),
                 "categorizer_features": list(CATEGORIZER_FEATURES),
-                "statement_features": [*statement, *opening]}
+                "statement_features": [*statement, *opening],
+                # spec C13: "can't open PDFs on this computer" (arm64), not "needs an update"; an older Steward ignores it
+                "opens_pdfs": await st.pdf.ok()}
 
     @app.post("/v1/redact", dependencies=[Depends(auth)])
     async def redact_route(request: Request):

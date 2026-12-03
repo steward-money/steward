@@ -13,6 +13,9 @@ ROOT = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location("release_notes", ROOT / "scripts" / "release_notes.py")
 rn = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(rn)
+_mspec = importlib.util.spec_from_file_location("manager_command", ROOT / "scripts" / "manager_command.py")
+mc = importlib.util.module_from_spec(_mspec)
+_mspec.loader.exec_module(mc)
 NOTES = ROOT / "docs" / "releases"
 VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
 SCRIPT = ROOT / "scripts" / "release_notes.py"
@@ -113,12 +116,63 @@ def test_check_refuses_a_tag_that_isnt_a_version(tmp_path, tag):
         rn.check(tag, scratch(tmp_path, {"0.2.0.md": GOOD}))
 
 
-def test_body_appends_each_image_its_tag_and_its_digest(tmp_path):
+S, P = "ghcr.io/steward-money/steward:0.2.0", "ghcr.io/steward-money/steward-proxy:0.2.0"
+M = "ghcr.io/steward-money/steward-manager:0.2.0"
+D3, D4, D5, D6, D7, D8, D9 = ("sha256:" + c * 64 for c in "cdef789")
+GROUP = "needs its index line followed by one line for each of linux/amd64, linux/arm64, in that order"
+
+
+def platforms(ref: str, index: str, amd64: str, arm64: str) -> str:
+    return f"{ref} {index}\n{ref} {amd64} linux/amd64\n{ref} {arm64} linux/arm64\n"
+
+
+MANAGER = platforms(M, D7, D8, D9)
+
+
+def setup_section(version: str, index: str) -> str:
+    """The section body() ends with: the two pasted lines, each pinned to the manager's signed index digest."""
+    return ("\n## Start Steward's setup\n\n"
+            "With Docker running, paste the line for your computer into a terminal and open the address it prints.\n\n"
+            f"Windows (PowerShell)\n\n```\n{mc.line('powershell', version, index)}\n```\n\n"
+            f"Mac and Linux\n\n```\n{mc.line('bash', version, index)}\n```\n")
+
+
+def test_body_appends_each_image_its_tag_its_index_digest_and_each_platform(tmp_path):
     root = scratch(tmp_path, {"0.2.0.md": GOOD})
-    out = rn.body("v0.2.0", f"ghcr.io/steward-money/steward:0.2.0 {D1}\n\nghcr.io/steward-money/steward-proxy:0.2.0 {D2}\n",
-                  root)
-    assert out == GOOD + (f"\n## Image digests\n\n- `ghcr.io/steward-money/steward:0.2.0` `{D1}`\n"
-                          f"- `ghcr.io/steward-money/steward-proxy:0.2.0` `{D2}`\n")
+    out = rn.body("v0.2.0", platforms(S, D1, D3, D4) + "\n" + platforms(P, D2, D5, D6) + MANAGER, root)
+    assert out == GOOD + (
+        "\n## Image digests\n\n"
+        "Each image's first digest covers both platforms, and Docker pulls the one for your computer. The platform "
+        "digests are for checking one platform on its own.\n\n"
+        f"- `{S}` `{D1}`\n  - linux/amd64 `{D3}`\n  - linux/arm64 `{D4}`\n"
+        f"- `{P}` `{D2}`\n  - linux/amd64 `{D5}`\n  - linux/arm64 `{D6}`\n"
+        f"- `{M}` `{D7}`\n  - linux/amd64 `{D8}`\n  - linux/arm64 `{D9}`\n") + setup_section("0.2.0", D7)
+    assert rn.PLATFORMS == ("linux/amd64", "linux/arm64")
+
+
+def test_the_notes_give_the_setup_lines_pinned_to_the_managers_signed_digest(tmp_path):
+    root = scratch(tmp_path, {"0.2.0-rc.1.md": GOOD})
+    ref = M.replace("0.2.0", "0.2.0-rc.1")
+    out = rn.body("v0.2.0-rc.1", platforms(ref, D7, D8, D9), root)
+    _notes, setup = out.split("\n## Start Steward's setup\n")
+    assert out.index("## Image digests") < out.index("## Start Steward's setup")
+    fenced = re.findall(r"^```\n(.*)\n```$", setup, re.M)
+    pin = f"ghcr.io/steward-money/steward-manager:0.2.0-rc.1@{D7}"
+    assert fenced == [mc.line("powershell", "0.2.0-rc.1", D7), mc.line("bash", "0.2.0-rc.1", D7)]
+    assert all(line.endswith(f" {pin} python -m steward_manager launch") for line in fenced)
+    assert all(line.startswith("docker run --rm ") and f" -e STEWARD_WINDOW_DIGEST={D7} " in line for line in fenced)
+    assert [line.count(" -e ") for line in fenced] == [2, 2] and all("STEWARD_HOST_DOCUMENTS=" in x for x in fenced)
+    assert D8 not in setup and D9 not in setup                          # the index, never one platform
+    assert setup.index("Windows (PowerShell)\n") < setup.index(fenced[0]) < setup.index("Mac and Linux\n")
+    assert setup.index("Mac and Linux\n") < setup.index(fenced[1])
+
+
+def test_notes_without_the_manager_are_refused(tmp_path):
+    root = scratch(tmp_path, {"0.2.0.md": GOOD})
+    with pytest.raises(rn.NotesError, match="steward-manager"):
+        rn.body("v0.2.0", platforms(S, D1, D3, D4) + platforms(P, D2, D5, D6), root)
+    with pytest.raises(rn.NotesError, match="steward-manager"):    # another owner's manager isn't the release's
+        rn.body("v0.2.0", platforms(M.replace("steward-money", "someone-else"), D7, D8, D9), root)
 
 
 @pytest.mark.parametrize("digests, said", [
@@ -127,7 +181,17 @@ def test_body_appends_each_image_its_tag_and_its_digest(tmp_path):
     (f"docker.io/steward-money/steward:0.2.0 {D1}", "tagged 0.2.0"),        # another registry
     ("ghcr.io/steward-money/steward:0.2.0 null", "isn't a sha256 digest"),   # jq's answer when inspect has no digest
     ("ghcr.io/steward-money/steward:0.2.0 sha256:abc", "isn't a sha256 digest"),
-    (f"ghcr.io/steward-money/steward:0.2.0 {D1} extra", "isn't '<image>:<version> <digest>'"),
+    (f"ghcr.io/steward-money/steward:0.2.0 {D1} linux/amd64 extra", "isn't '<image>:<version> <digest>'"),
+    (f"ghcr.io/steward-money/steward:0.2.0 {D1} extra", "'extra' isn't one of"),
+    (f"{S} {D1}\n", GROUP),                                                 # an index line with no platform lines
+    (f"{S} {D1}\n{S} {D3} linux/amd64\n", GROUP),                           # a missing linux/arm64
+    (f"{S} {D3} linux/amd64\n{S} {D1}\n{S} {D4} linux/arm64\n", "comes before its index line"),
+    (platforms(S, D1, D3, D4).replace("linux/arm64", "linux/arm/v7"), "'linux/arm/v7' isn't one of"),
+    (platforms(S, D1, D3, D4) + f"{S} {D4} linux/arm64\n", "comes before its index line"),   # a doubled platform
+    (f"{S} {D1}\n{S} {D3} linux/amd64\n{S} {D3} linux/amd64\n{S} {D4} linux/arm64\n", GROUP),
+    (f"{S} {D1}\n{S} {D4} linux/arm64\n{S} {D3} linux/amd64\n", GROUP),                  # out of order
+    (f"{S} {D1}\n{P} {D3} linux/amd64\n{P} {D4} linux/arm64\n", GROUP),                  # another image's platforms
+    (f"{S} {D1}\n{S} {D3} linux/amd64\n{S} sha256:abc linux/arm64\n", "isn't a sha256 digest"),
 ])
 def test_body_refuses_a_digest_list_it_cant_vouch_for(tmp_path, digests, said):
     with pytest.raises(rn.NotesError, match=re.escape(said)):
@@ -145,6 +209,11 @@ def test_the_script_exits_0_with_the_path_or_1_with_the_reason():
     missing = run("check", "v999.0.0")
     assert missing.returncode == 1 and "docs/releases/999.0.0.md is missing" in missing.stderr
     assert run("check").returncode == 2
-    body = run("body", f"v{VERSION}", stdin=f"ghcr.io/steward-money/steward:{VERSION} {D1}\n")
-    assert body.returncode == 0 and body.stdout.endswith(f"## Image digests\n\n- `ghcr.io/steward-money/steward:{VERSION}` `{D1}`\n")
+    ref, manager = f"ghcr.io/steward-money/steward:{VERSION}", f"ghcr.io/steward-money/steward-manager:{VERSION}"
+    body = run("body", f"v{VERSION}", stdin=platforms(ref, D1, D3, D4) + platforms(manager, D7, D8, D9))
+    assert body.returncode == 0 and body.stdout.endswith(
+        f"own.\n\n- `{ref}` `{D1}`\n  - linux/amd64 `{D3}`\n  - linux/arm64 `{D4}`\n"
+        f"- `{manager}` `{D7}`\n  - linux/amd64 `{D8}`\n  - linux/arm64 `{D9}`\n" + setup_section(VERSION, D7))
+    assert run("body", f"v{VERSION}", stdin=platforms(ref, D1, D3, D4)).returncode == 1   # no manager
     assert run("body", f"v{VERSION}", stdin="").returncode == 1
+    assert run("body", f"v{VERSION}", stdin=f"{ref} {D1}\n").returncode == 1     # an index without its platforms

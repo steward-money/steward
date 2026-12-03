@@ -28,12 +28,15 @@ export type BookSummary = {
   /** This person can manage the install (Get Steward ready is theirs). */
   install?: boolean;
 };
-export type Member = { user_id: number; username: string; display_name: string; email?: string; role: Role };   // email: managers only
+/** email and can_invite_again: a manager's view only (can_invite_again: this manager may invite the person again by a link). */
+export type Member = { user_id: number; username: string; display_name: string; email?: string; role: Role; can_invite_again?: boolean };
 /** A manager also gets the people invited who have not joined: the typed email, a role and an invite id, no name. */
 export type InvitedRow = { status: 'Invited'; invite_id: string; email: string; role: Role; user_id: null; username: null; display_name: null };
-export type MemberList = { members: (Member | InvitedRow)[] };
+/** An open invite link, shown to a manager: a name and a role, no email, and when it stops working. */
+export type JoinRow = { status: 'Invited'; join_id: string; display_name: string; role: Role; expires_at: string; again: boolean };
+export type MemberList = { members: (Member | InvitedRow | JoinRow)[] };
 export type Me = {
-  user: UserBrief & { email: string | null; prefs?: { celebrations: boolean | null; sound: boolean | null } };
+  user: UserBrief & { email: string | null; password?: boolean; prefs?: { celebrations: boolean | null; sound: boolean | null } };
   books: BookSummary[];
   session: { id: number; device_label: string; created_at: string };
   gateway_name?: string;   // spec 2026-11-05, section 7; absent in fixtures: "the gateway"
@@ -41,7 +44,7 @@ export type Me = {
 };
 export type Session = { id: number; device_label: string; created_at: string; last_seen_at: string };
 export type SessionList = { sessions: Session[] };
-export type UserRow = UserBrief & { email?: string; can_reset: boolean };   // email: yours, and people in books you manage
+export type UserRow = UserBrief & { email?: string | null; can_reset: boolean };   // email: yours, and people in books you manage
 export type UserList = { users: UserRow[] };
 export type Passkey = { id: number; label: string; created_at: string };
 export type PasskeyList = { passkeys: Passkey[] };

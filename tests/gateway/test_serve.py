@@ -54,3 +54,21 @@ def test_serve_says_whether_the_local_model_answers_before_it_serves(monkeypatch
     monkeypatch.setattr("steward_gateway.cli.api_key", lambda cfg: None)
     r = CliRunner().invoke(cli.app, ["serve"])
     assert r.exit_code == 0 and "Local model: (a test)" in r.output and order == ["line", "run"]
+
+
+def test_serve_refuses_two_ollamas_in_compose(monkeypatch, gw_cfg):
+    """ollama and ollama-nvidia together both answer as "ollama": the gateway would talk to either."""
+    from typer.testing import CliRunner
+    from steward_gateway import cli, gpu, serving
+    asked = []
+    monkeypatch.setattr(cli, "load_config", lambda: replace(gw_cfg, network="compose", host="0.0.0.0"))
+    monkeypatch.setattr("steward_gateway.cli.api_key", lambda cfg: None)
+    monkeypatch.setattr(gpu, "two_gateways", lambda *a, **k: False)
+    monkeypatch.setattr(gpu, "two_answer", lambda name, port, resolve=None: asked.append((name, port)) or True)
+    ran = []
+    monkeypatch.setattr(serving, "run", lambda cfg, app: ran.append(cfg))
+    r = CliRunner().invoke(cli.app, ["serve"])
+    assert r.exit_code == 1 and ran == [] and r.output.strip() == gpu.TWO_OLLAMAS
+    assert asked == [("ollama", 11434)]
+    assert gpu.TWO_OLLAMAS == ('Two Ollamas answer as "ollama" on this compose network. Use one of ollama and '
+                               "ollama-nvidia in COMPOSE_PROFILES.")

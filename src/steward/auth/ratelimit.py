@@ -1,8 +1,10 @@
 """Open-source evaluation 6.7: per-address limits on the doors someone can knock on without a password:
 - forgot-password: each try can send an email;
 - passkey sign-in options: each holds a challenge in ChallengeStore's 1000 slots;
-- invite acceptance;
-- the first-run setup link.
+- invite acceptance, and joining by an invite link (api/join.py);
+- the first-run setup link;
+- the password check (api/password_check.py);
+- the spare key (api/spare_key.py): it also takes a password, so it gets the sign-in's five.
 Shaped like ChallengeStore: in memory, one process serves the household, and a restart only forgets who knocked.
 The words and the 15 minutes are the login lockout's (auth/users.py, api/auth.py).
 
@@ -34,10 +36,13 @@ WINDOW = timedelta(minutes=LOCK_MINUTES)
 FORGOT = Rule(LOCK_AFTER, WINDOW)        # 5: each can send an email; a link lives 15 minutes
 PASSKEY_OPTIONS = Rule(30, WINDOW)       # far above a person retrying; far below ChallengeStore's 1000
 INVITE_ACCEPT = Rule(10, WINDOW)         # a link works once; tokens are 32 random bytes
+JOIN = Rule(10, WINDOW)                  # a link works once; tokens are 32 random bytes
 SETUP = Rule(10, WINDOW)                 # the first-run link (check and use): one person, a few tries
 MAIL_TEST = Rule(5, WINDOW)              # each test sends a real email, to the signed-in manager only
 PAIR = Rule(5, WINDOW)                   # pairing by code: Steward's 5 per device, beside the gateway's own window
 CSP_REPORT = Rule(20, WINDOW)            # issue #14: each report writes a log line; a regression shows in the first few
+PASSWORD_CHECK = Rule(120, WINDOW)       # spec 7.4: the meter asks as a person types; a guess here signs nobody in
+SPARE_KEY = Rule(5, WINDOW)              # spec 8.3: each try checks a manager's password, on this machine only
 
 
 def try_again(until: datetime, t: datetime) -> str:

@@ -66,6 +66,10 @@ def test_the_gate_is_on_outside_tests(settings):
     ("GET", "/api/health", True), ("POST", "/api/setup", True), ("POST", "/api/setup/check", True),
     ("GET", "/setup", True), ("HEAD", "/assets/x.js", True), ("GET", "/", True), ("GET", "/b/ours", True),
     ("POST", "/", False), ("GET", "/api", False), ("GET", "/api/setupx", False), ("GET", "/api/auth/me", False),
+    ("POST", "/api/password-check", True),                   # spec 7.4: the setup page's meter asks it
+    ("POST", "/api/setup/restore", True), ("POST", "/api/setup/restore/look", True),   # 3c: restore on a new computer
+    ("GET", "/api/setup/restore", True),
+    ("GET", "/api/password-check", False), ("POST", "/api/password-check/x", False),
 ])
-def test_passes_lets_through_only_health_setup_and_page_reads(method, path, ok):
+def test_passes_lets_through_only_health_setup_the_password_check_and_page_reads(method, path, ok):
     assert passes(method, path) is ok

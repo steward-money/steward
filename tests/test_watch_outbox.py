@@ -328,10 +328,10 @@ def test_a_failed_commit_after_sending_never_resends_at_once(margaret, books, se
     def broken(*a, **kw):
         raise RuntimeError("database is locked")
 
-    monkeypatch.setattr(tick, "after_try", broken)
-    assert watch_tick(books, mailer, settings, TICK) == {"margaret-ellis": "failed"}
-    assert len(mailer.sent) == 1
-    monkeypatch.undo()
+    with monkeypatch.context() as m:
+        m.setattr(tick, "after_try", broken)
+        assert watch_tick(books, mailer, settings, TICK) == {"margaret-ellis": "failed"}
+        assert len(mailer.sent) == 1
     for minutes in (2, 3, 20):
         watch_tick(books, mailer, settings, TICK + timedelta(minutes=minutes))
     assert len(mailer.sent) == 1                    # claimed before sending: next try is 30 minutes away

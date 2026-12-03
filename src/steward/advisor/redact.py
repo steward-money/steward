@@ -36,7 +36,7 @@ class Refused(Exception):
 
 @lru_cache(maxsize=16)
 def _compiled(identifiers: tuple[Identifier, ...]) -> tuple[dict[str, str], frozenset[str]]:
-    knowns = [Known(i.text, i.replacement, i.name, i.everyday, i.kind == "address") for i in identifiers]
+    knowns = [Known(i.text, i.replacement, i.name, i.everyday, i.kind == "address", i.label) for i in identifiers]
     return forms_table(knowns), known_digits(knowns)
 
 
@@ -71,12 +71,12 @@ def issued_now(chips: Sequence[dict]) -> list[str]:
     return sorted({c["label"] for c in chips if is_issuable(c["label"])})
 
 
-def _hashed(i: Identifier) -> tuple[str, bool, bool, bool]:
+def _hashed(i: Identifier) -> tuple[str, bool, bool, bool, bool]:
     """How an identifier is fingerprinted. A known name made of everyday words goes only as a phrase of 2 or more
     tokens ("virginia roth"): one word alone ("august") is in the gateway's own context and the tools' words every day,
     so its fingerprint would stop turns that hold none of the household's data. The exact pass still replaces it in the
-    question (public issue #2; Privacy says so)."""
-    return i.text, i.name, i.everyday and len(tokens(i.text)) > 1, i.kind == "address"
+    question (public issue #2; Privacy says so). A label has the same forms here as in the exact pass."""
+    return i.text, i.name, i.everyday and len(tokens(i.text)) > 1, i.kind == "address", i.label
 
 
 def turn_hashes(identifiers: Sequence[Identifier], salt: str) -> list[str]:

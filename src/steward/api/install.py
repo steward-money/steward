@@ -21,6 +21,7 @@ log = logging.getLogger(__name__)
 TEST_SUBJECT = "Steward test email"
 TEST_BODY = "Email works. Steward can send invites, password resets and alerts."
 NOT_SET_UP = "Set up email first."
+NO_ADDRESS = "Add your email address first, under Sign-in and devices."
 PASSWORD_AGAIN = "Enter the email password again, then Send a test."
 SENT = "Sent to {email}. Check your inbox."
 WHY_WORDS = {"auth": "The server refused the user name or password.",
@@ -33,6 +34,8 @@ PAIRED = "Paired with {gateway}."
 NO_MATCH, NO_MATCH_LAST = "That code doesn't match.", "That code doesn't match. Run steward-gateway pair again."
 NOT_WAITING = "No pairing is waiting on {gateway}. Run steward-gateway pair again."
 NO_ANSWER = "{gateway} didn't answer at {url}."
+NOT_WAITING_WINDOW = "No code is waiting. Get a new one in Steward's setup window."
+NO_MATCH_LAST_WINDOW = "That code doesn't match. Get a new one in Steward's setup window."
 NO_URL = "Add STEWARD_GATEWAY_URL to Steward's settings file first."
 
 
@@ -53,7 +56,7 @@ def settings_out(request: Request) -> dict:
         "backups": {"at": plain("backup.at"),
                     "ping_url": {"set": bool(ping), "shown": masked_ping(ping) if ping else None,
                                  "source": eff["backup.ping_url"].source, "env": eff["backup.ping_url"].env},
-                    "dir": str(request.app.state.settings.backups_dir)},
+                    "dir": request.app.state.settings.backups_dir_label},
         "general": {"timezone": {**plain("general.timezone"), "running": clock.household_tz().key},
                     "gateway_name": plain("general.gateway_name")},
     }
@@ -116,6 +119,8 @@ def test_email(request: Request, me: User = Depends(install_manager),
         # A new server, port or user saved without the password let the old one go (app_settings._check)
         again = store.email_source() == "app" and store.value("email.host") and store.secret("email.password") is None
         raise bad(PASSWORD_AGAIN if again else NOT_SET_UP, 409)
+    if me.email is None:
+        raise bad(NO_ADDRESS, 409, field="email")
     mailer = request.app.state.mailer
     try:
         mailer.send(me.email, TEST_SUBJECT, TEST_BODY)
@@ -151,9 +156,9 @@ def pair_gateway(request: Request, me: User = Depends(install_manager),
     if answer.outcome == "refused":
         left = answer.tries_left
         if left == 0:
-            raise bad(NO_MATCH_LAST, 422)
+            raise bad(NO_MATCH_LAST_WINDOW if settings.setup_window else NO_MATCH_LAST, 422)
         more = "" if left is None else f" {left} {'try' if left == 1 else 'tries'} left."
         raise bad(NO_MATCH + more, 422)
     if answer.outcome == "not_waiting":
-        raise bad(gateway_name.fill(NOT_WAITING), 422)
+        raise bad(NOT_WAITING_WINDOW if settings.setup_window else gateway_name.fill(NOT_WAITING), 422)
     raise bad(gateway_name.fill(NO_ANSWER).replace("{url}", url), 503)

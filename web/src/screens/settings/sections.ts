@@ -5,14 +5,14 @@ import type { Params } from 'react-router-dom';
 import type { BookSummary, Me } from '../../api/types';
 import {
   S_BANKS_AND_ACCOUNTS, S_BOOK_MEMBERS, S_BOOKS, S_BUSINESS, S_CATEGORY_RULES, S_CHANGES, S_CHAT, S_DISMISSED, S_EXPORT,
-  S_IMPORT, S_LOG, S_READY, S_THIS_BOOK, S_WATCHING,
+  S_IMPORT, S_LOG, S_READY, S_SETUP_WINDOW, S_SPARE_KEY, S_THIS_BOOK, S_WATCHING,
 } from '../../lib/copy';
 
 export type Group = 'household' | 'money' | 'features' | 'records';
 /** show: listed in Settings. open: reachable by its address though not listed (a viewer's way into the sent log). */
 export type SectionRule = {
   slug: string; label: string; group: Group;
-  show: (book: BookSummary | null, me: Me | undefined) => boolean; open?: (book: BookSummary | null, step?: string) => boolean;
+  show: (book: BookSummary | null, me: Me | undefined, windowMade?: boolean) => boolean; open?: (book: BookSummary | null, step?: string) => boolean;
 };
 
 const manager = (b: BookSummary | null) => (b?.role ?? 'manager') === 'manager';
@@ -26,6 +26,10 @@ const parent = (b: BookSummary | null) => b?.kind === 'parent';
 // under the initials. This book is a manager's (ruling 2). Books also shows to any manager, who can add a book there.
 export const SECTION_RULES: SectionRule[] = [
   { slug: 'ready', label: S_READY, group: 'household', show: (b) => manager(b) && household(b) && real(b) },
+  // Listed only on an install the setup window made; reachable by its address on any install, where it only says how.
+  { slug: 'setup-window', label: S_SETUP_WINDOW, group: 'household', show: (b, _m, made) => made === true && manager(b) && household(b) && real(b),
+    open: (b) => manager(b) && household(b) && real(b) },
+  { slug: 'spare-key', label: S_SPARE_KEY, group: 'household', show: (b) => manager(b) && household(b) && real(b) },
   { slug: 'members', label: S_BOOK_MEMBERS, group: 'household', show: (b) => manager(b) && real(b) },
   { slug: 'book', label: S_THIS_BOOK, group: 'household', show: manager },
   { slug: 'books', label: S_BOOKS, group: 'household',

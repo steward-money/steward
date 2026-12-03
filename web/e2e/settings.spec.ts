@@ -86,7 +86,8 @@ test('change my password signs other devices out', async ({ page, browser }, tes
   await page.goto('/settings/people');
   await expect(page.getByRole('heading', { name: 'Sign-in and devices', level: 1 })).toBeVisible();
   await page.getByLabel('Current password').fill('pw-change-demo-2026');
-  await page.getByLabel('New password').fill('pw-changed-demo-2026');
+  await page.getByLabel('New password', { exact: true }).fill('pw-changed-demo-2026');
+  await page.getByLabel('New password again').fill('pw-changed-demo-2026');
   await page.getByRole('button', { name: 'Change my password' }).click();
   await expect(page.getByRole('main').getByText("Your password is changed. Other devices were signed out. Passkeys still sign in, so remove any you don't recognize.")).toBeVisible();
   expect((await otherPage.request.get('/api/auth/me')).status()).toBe(401);

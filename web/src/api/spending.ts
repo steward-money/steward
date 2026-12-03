@@ -1,4 +1,5 @@
 import { api, del, json, put } from './client';
+import { postFact } from './facts';
 import type { SpendingKind, SpendingTargets, TargetsBody } from './types';
 
 /** PUT /api/spending/targets: only the changed rows. Answers with the saved targets. */
@@ -8,7 +9,7 @@ export const saveKind = (category: string, kind: SpendingKind) =>
   api<{ category: string; kind: SpendingKind; undo: string }>(`/api/spending/kinds/${encodeURIComponent(category)}`, put({ kind }));
 /** Giving outside these accounts (P13): a monthly fact; 0 clears it. */
 export const saveGivingOutside = (cents: number) =>
-  api<{ undo: string }>('/api/facts', json({ key: 'giving.outside_cents', value: String(cents) }));
+  postFact<{ undo: string }>('giving.outside_cents', String(cents));
 
 export type CheckReply = { target_cents: number; until: string | null; undo: string };
 /** The monthly target check (P19): Set writes the typical month, Keep leaves the target for three months. */

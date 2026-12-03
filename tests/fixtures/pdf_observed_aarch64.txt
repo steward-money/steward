@@ -1,0 +1,24 @@
+# What the confined PDF reader calls on arm64 once its filter is on: strace's list from
+# `python -m tests.pdf_trace confined` (project 7, Task 6), the real child with its filter and its wall up, over every
+# kind of file the tests read. Nothing came back EPERM or ENOSYS, and each answer matched the untraced child's.
+# From pdf-sandbox.yml's trace job, run 46325269009, 2026-11-29: runner image ubuntu-24.04-arm 20261122.193.1,
+# Linux 7.0.0-1020-azure aarch64, CPython 3.12.3. It is the unconfined reader's 16 calls from run 46323528097 and
+# prctl, which the child uses to read its own seccomp mode before it reads the PDF.
+# Lines are `call <name>` and `refused <name> <ERRNO>`, sorted.
+call brk
+call close
+call exit_group
+call fstat
+call futex
+call getdents64
+call ioctl
+call lseek
+call mmap
+call mremap
+call munmap
+call newfstatat
+call openat
+call prctl
+call read
+call rt_sigaction
+call write

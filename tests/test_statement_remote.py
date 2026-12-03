@@ -5,6 +5,7 @@ import json
 import logging
 from datetime import date
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -40,6 +41,7 @@ def _remote(app, stand, features=REMOTE):
 
 # ---- where PDFs are opened (P54, P55)
 
+@pytest.mark.confined_child
 def test_auto_opens_pdfs_here_only_with_the_filter_and_the_wall():
     assert where.resolve("auto", probe=True, check=S.confinement) == "local"      # this machine has both
     walled = {"confined": True, "seccomp": 2, "walled": True, "probe": "refused", "canary": "ok"}

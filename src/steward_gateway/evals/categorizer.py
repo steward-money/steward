@@ -13,8 +13,11 @@ import httpx2
 
 from steward_boundary.text import mask_numbers
 from steward_gateway.categorize import Categorizer, Row  # noqa: F401 - Categorizer is looked up here so tests can patch it
+from steward_gateway.ollama import Ollama  # noqa: F401 - looked up here too, for the short eval's GPU answer
 
 DEFAULT_SET = Path(__file__).resolve().parents[3] / "tests" / "gateway" / "categorizer_set" / "set.jsonl"
+SHORT_SET = Path(__file__).with_name("short_set.jsonl")     # the labelled set's first 50 rows, in file order
+SHORT_SINGLES = 5
 ACCURACY, COVERAGE, SINGLE_MS, BATCH_MS = 0.85, 0.70, 400, 5000
 
 

@@ -55,4 +55,19 @@ describe('api()', () => {
     expect(fn.mock.calls.map((c) => c[0])).toEqual(['/api/b/mom/accounts', '/api/auth/me']);
     setCurrentBook('ours');
   });
+
+  it('notes when Steward answered, for the asleep page, but not after a 5xx or a failed connection', async () => {
+    // lastSeen keeps its once-a-minute mark in module scope, so this test loads fresh copies.
+    vi.resetModules();
+    const fresh = await import('./client');
+    const said = () => localStorage.getItem('steward-last-seen');
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
+    await fresh.api('/api/auth/me').catch(() => null);
+    vi.stubGlobal('fetch', vi.fn(async () => ok({ error: 'Bad gateway' }, 502)));
+    await fresh.api('/api/auth/me').catch(() => null);
+    expect(said()).toBeNull();
+    vi.stubGlobal('fetch', vi.fn(async () => ok({ error: 'Sign in.' }, 401)));
+    await fresh.api('/api/auth/me').catch(() => null);
+    expect(said()).toBe(String(Date.now()));
+  });
 });

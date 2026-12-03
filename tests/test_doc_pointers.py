@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from tests.public_docs import NOT_YET, ROOT, headings
-PRIVATE_DOC = re.compile(r"deploy/(?!(?:proxy|tailscale|gateway)/)[\w-]+/|deploy/deploy\.sh|docs/(superpowers|deploy-day|feedback|perf|design|"
+PRIVATE_DOC = re.compile(r"deploy/(?!(?:proxy|tailscale|gateway|manager)/)[\w-]+/|deploy/deploy\.sh|docs/(superpowers|deploy-day|feedback|perf|design|"
                          r"leftovers|model-choice)|model-choice-2026-10\.md")
 FIXED = ("src/steward/books/registry.py", "src/steward/inventory/files.py",
          "src/steward/db/alembic/versions/0009_inventory.py", "src/steward_gateway/cli.py",

@@ -113,6 +113,7 @@ export const ST_NOT_PAIRED = 'Reading this needs {gateway}. Pair it in Settings 
 export const ST_NO_MODEL = 'Reading this needs a local model on {gateway}.';   // INS-12: paired, but no model pulled
 export const ST_OLD_GATEWAY = '{gateway} needs an update to read new layouts.';
 export const ST_OLD_GATEWAY_PDF = '{gateway} needs an update to read PDFs.';   // remote-reading P63
+export const ST_GATEWAY_NO_PDF = "{gateway} can't open PDFs on its computer yet, so this one waits here.";   // spec C13: a machine that can't confine
 export const ST_CHECK_LAYOUT = 'Check the layout · 1 look';
 export const ST_OFF = 'Off by {gap} · Check rows';
 export const ST_CHECK_ROWS = 'Check rows';                                  // plan-owned: off, but no gap to say

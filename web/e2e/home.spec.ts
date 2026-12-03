@@ -101,6 +101,32 @@ test('the strip and Since hold their places while their chunks load, so For you 
   expect(await accounts()).toBeCloseTo(before.accounts, 0);
 });
 
+test("the payday line's room holds For you still while the payday part loads, on any day of the month (#24)", async ({ page }) => {
+  // The pay landed since the last look whatever today is, and its lazy part is held until For you is measured.
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.route(/\/api\/b\/ours\/home(\?.*)?$/, async (route) => {
+    const res = await route.fetch();
+    // Never a red month, where no payday line shows (claim T6).
+    const h = await res.json() as { flow: Record<string, unknown>; verdict: { opener: string } };
+    const verdict = { ...h.verdict, opener: h.verdict.opener === 'problem' ? 'mostly' : h.verdict.opener };
+    await route.fulfill({ response: res, json: { ...h, verdict, flow: { ...h.flow, net_cents: Math.abs(Number(h.flow.net_cents)) + 1, payday_came: { day: 1 } } } });
+  });
+  let release!: () => void;
+  const held = new Promise<void>((r) => { release = r; });
+  let holding = 0;
+  await page.route(/\/assets\/HomeMoments-[\w-]+\.js$/, async (route) => { holding += 1; await held; await route.continue(); });
+  await page.goto('/');
+  await expect(ready(page)).toBeVisible();
+  await expect(page.getByTestId('payday-room')).toBeAttached();
+  expect(holding).toBeGreaterThan(0);
+  await page.evaluate(() => document.fonts.ready);
+  const forYou = async () => (await page.getByTestId('for-you').boundingBox())!.y;
+  const before = await forYou();
+  release();
+  await expect(page.getByTestId('payday-came')).toBeVisible();
+  expect(await forYou()).toBeCloseTo(before, 0);
+});
+
 test('the strip opens Spending on this month', async ({ page }) => {
   await page.goto('/');
   const strip = page.getByTestId('flow-strip');

@@ -9,7 +9,7 @@ import { historyLine, type FactField } from './history';
 /** Fact history for the step open in Settings, newest first, read only when the sheet opens. */
 export function EarlierValues({ open, onClose, fields }: { open: boolean; onClose: () => void; fields: FactField[] }) {
   const results = useQueries({
-    queries: fields.map((f) => ({ queryKey: ['fact-history', f.key], queryFn: () => factHistory(f.key), enabled: open })),
+    queries: fields.map((f) => ({ queryKey: ['fact-history', f.fact], queryFn: () => factHistory(f.fact), enabled: open })),
   });
   const today = new Date();
   return (
@@ -18,7 +18,7 @@ export function EarlierValues({ open, onClose, fields }: { open: boolean; onClos
         {fields.map((f, i) => {
           const r = results[i];
           return (
-            <section key={f.key} className="ob-sec" aria-labelledby={`earlier-${i}`}>
+            <section key={f.fact} className="ob-sec" aria-labelledby={`earlier-${i}`}>
               <h3 id={`earlier-${i}`} className="eyebrow">{f.label}</h3>
               {r.isError ? <Notice tone="error">{r.error.message}</Notice>
                 : !r.data ? <Skeleton lines={2} />

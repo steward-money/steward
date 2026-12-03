@@ -18,7 +18,6 @@ Some AI money tools link your bank and let the model read your raw transactions.
 
 ## Get started
 
-- [Try the demo in 5 minutes](docs/quickstart/demo.md)
 - [Install for your household](docs/quickstart/install.md)
 - [All the docs](docs/README.md)
 
@@ -43,7 +42,7 @@ Each promise links to its proof in the [claims ledger](docs/CLAIMS.md).
 - Steward never connects to Claude itself; only your gateway does. [P14](docs/CLAIMS.md#p14)
 - Claude never receives the names Steward holds, except in store rows a manager approves and in the gaps [Privacy](docs/explanations/privacy.md#what-the-checks-can-miss) lists. A model on your gateway looks for other names and can miss one. [P4](docs/CLAIMS.md#p4)
 - Claude never receives your notes. [P3](docs/CLAIMS.md#p3)
-- Claude never receives account numbers. [P5](docs/CLAIMS.md#p5)
+- Claude never receives an account number beyond its last 4 digits, however it is written, except in the gaps [Privacy](docs/explanations/privacy.md#what-the-checks-can-miss) lists. [P5](docs/CLAIMS.md#p5)
 - You can see every part of your data that was sent. [P7](docs/CLAIMS.md#p7)
 - Steward connects only to the services you set up: SimpleFIN, your gateway, your categorizer, your mail server and your backup ping. [P1](docs/CLAIMS.md#p1)
 
@@ -63,7 +62,7 @@ For the rest, read the [threat model](docs/explanations/threat-model.md), [Priva
 
 ## Scope
 
-Steward 0.1.2 is early. It is for US households of one or two adults, on x86_64 Linux with Docker (Podman isn't supported yet). Transactions come from SimpleFIN or files. The gateway is optional.
+Steward 0.2.0-rc.1 is early, and it is a release candidate for 0.2.0. It is for US households of one or two adults, on Windows with Docker Desktop through the setup window, or on Linux with Docker. Images are built for x86_64 and arm64. PDF statements are read on arm64 Linux as on x86_64, where the kernel can confine the reader; under Docker Desktop on an ARM computer that depends on Docker's Linux kernel, which Steward checks and reports. It is not yet tested on a Mac. Podman isn't supported yet. Transactions come from SimpleFIN or files. The gateway is optional.
 
 ## How Steward is made
 

@@ -9,10 +9,14 @@ here until someone says which it has and names the test that proves it.
   the handler.
 
 CALLERS lists every place in web/src that sends a DELETE, so a second screen (or a second button on the same screen)
-that calls a listed route fails here until it is named with a web test of its own."""
+that calls a listed route fails here until it is named with a web test of its own.
+
+The setup window (web/src/manager) calls the manager's own server (src/steward_manager/server.py), not this app.
+MANAGER_DELETES and MANAGER_CALLERS hold its routes and callers to the same rule, against that server's routes."""
 import re
 from pathlib import Path
 
+from steward_manager.server import create_app as create_manager_app
 from tests.test_claims import proof_problem
 from tests.test_isolation_sweep import api_routes
 
@@ -33,6 +37,8 @@ DELETES: dict[str, tuple[str, str]] = {
         "undo", "tests/test_sample_book.py::test_remove_archives_it_and_undo_brings_it_back_within_15_minutes"),
     "DELETE /api/books/{slug}/invites/{invite_id}": (
         "confirm", "web/src/screens/settings/Members.test.tsx::a manager sees pending invites as Invited rows and can cancel one"),
+    "DELETE /api/books/{slug}/join-links/{join_id}": (
+        "undo", "tests/test_join_api.py::test_a_cancelled_link_is_gone_and_a_new_one_undoes_it"),
     "DELETE /api/books/{slug}/members/{user_id}": (
         "confirm", "web/src/screens/settings/Members.test.tsx::removing someone asks first and says what they lose and what stays"),
     # Import
@@ -89,6 +95,11 @@ CALLERS: dict[str, tuple[int, tuple[tuple[str, str], ...]]] = {
         ("DELETE /api/auth/sessions/{sid}", DELETES["DELETE /api/auth/sessions/{sid}"][1]))),
     f"{W}/ready/EmailPanel.tsx::removeEmail": (1, (
         ("DELETE /api/install/settings/email", DELETES["DELETE /api/install/settings/email"][1]),)),
+    # One cancel button, in both Book members and the first run's Who's in it.
+    f"{W}/settings/OpenLink.tsx::direct": (1, (
+        ("DELETE /api/books/{slug}/join-links/{join_id}",
+         f"{W}/settings/Members.test.tsx::cancelling a link says it's cancelled, and Invite with a link makes a new one"),
+        ("DELETE /api/books/{slug}/join-links/{join_id}", "web/src/screens/welcome/People.test.tsx::cancelling a link leaves a line that says so"))),
     f"{W}/settings/Members.tsx::direct": (2, (
         ("DELETE /api/books/{slug}/members/{user_id}", DELETES["DELETE /api/books/{slug}/members/{user_id}"][1]),
         ("DELETE /api/books/{slug}/invites/{invite_id}", DELETES["DELETE /api/books/{slug}/invites/{invite_id}"][1]))),
@@ -143,15 +154,42 @@ CALLERS: dict[str, tuple[int, tuple[tuple[str, str], ...]]] = {
         (f"DELETE {B}/care/quotes/{{key}}", DELETES[f"DELETE {B}/care/quotes/{{key}}"][1]),)),
 }
 
+M = "web/src/manager"
+
+# The setup window's DELETEs, to the manager's own server.
+MANAGER_DELETES: dict[str, tuple[str, str]] = {
+    "DELETE /api/adopt": (
+        "undo", "tests/test_manager_adopt.py::test_stop_managing_then_undo_manages_the_same_install_again"),
+    "DELETE /api/kept/{kept_id}": (
+        "confirm", f"{M}/screens/Backups.test.tsx::removes a kept set only after the confirm, and leaves a line"),
+    "DELETE /api/ask/key": (
+        "confirm", f"{M}/screens/Ask.test.tsx::removing the key asks first and says it cannot be undone here"),
+}
+
+MANAGER_CALLERS: dict[str, tuple[int, tuple[tuple[str, str], ...]]] = {
+    f"{M}/screens/Installed.tsx::direct": (1, (
+        ("DELETE /api/adopt",
+         f"{M}/screens/Installed.test.tsx::an adopted install offers Stop managing it here, with Undo, and no Stop or Start"),)),
+    f"{M}/screens/Backups.tsx::direct": (1, (
+        ("DELETE /api/kept/{kept_id}", MANAGER_DELETES["DELETE /api/kept/{kept_id}"][1]),)),
+    f"{M}/screens/Ask.tsx::direct": (1, (
+        ("DELETE /api/ask/key", MANAGER_DELETES["DELETE /api/ask/key"][1]),)),
+}
+
 SEND = re.compile(r"\bdel\(\)|method:\s*['\"]DELETE['\"]")
 HELPER = re.compile(r"^export const (\w+)\s*=", re.M)
 IMPORTS = re.compile(r"^(import\b[^;]*;|export\s*\{[^}]*\}[^;\n]*;?)", re.M)
 
 
 def web_sources(root: Path) -> dict[str, str]:
-    """Each .ts/.tsx under web/src that isn't a test, by its path from root."""
+    """Each .ts/.tsx under web/src that isn't a test, by its path from root, the setup window's included."""
     return {p.relative_to(root).as_posix(): p.read_text(encoding="utf-8") for p in sorted((root / "web/src").rglob("*"))
             if p.suffix in (".ts", ".tsx") and not re.search(r"\.test\.tsx?$", p.name)}
+
+
+def in_manager(caller: str) -> bool:
+    """A caller in the setup window, whose DELETEs go to the manager's server."""
+    return caller.startswith(f"{M}/")
 
 
 def delete_senders(sources: dict[str, str]) -> dict[str, int]:
@@ -235,19 +273,55 @@ def test_the_kind_check_refuses_a_row_without_its_proof():
     assert proof_problem(ROOT, "web/src/screens/chat/History.test.tsx::no test has this title")
 
 
-def test_every_web_caller_of_a_delete_is_listed_with_its_own_proof():
-    found = delete_senders(web_sources(ROOT))
-    assert len(found) >= 23
-    assert {k: n for k, n in found.items() if CALLERS.get(k, (None,))[0] != n} == {}, \
-        "a DELETE sent from a place CALLERS doesn't list, or more times than it says: name each with its proof"
-    assert sorted(set(CALLERS) - set(found)) == [], "rows in CALLERS for places that no longer send a DELETE"
-    problems = [f"{k}: {route} isn't in DELETES" for k, (_, rows) in CALLERS.items() for route, _ in rows if route not in DELETES]
+def caller_problems(found: dict[str, int], callers: dict[str, tuple[int, tuple[tuple[str, str], ...]]],
+                    deletes: dict[str, tuple[str, str]]) -> list[str]:
+    """What's wrong between the places found sending a DELETE, the callers listed for them and the routes they reach."""
+    problems = [f"{k}: sends {n}, listed {callers[k][0] if k in callers else 'nowhere'}: name each with its proof"
+                for k, n in found.items() if callers.get(k, (None,))[0] != n]
+    problems += [f"{k}: listed, but no longer sends a DELETE" for k in sorted(set(callers) - set(found))]
+    problems += [f"{k}: {route} isn't a listed route" for k, (_, rows) in callers.items() for route, _ in rows if route not in deletes]
     problems += [f"{k}: {route}: a caller is proven by a web test's title, not {proof!r}"
-                 for k, (_, rows) in CALLERS.items() for route, proof in rows if kind_problem(route, "confirm", proof)]
-    problems += [f"{k}: {p}" for k, (_, rows) in CALLERS.items() for _, proof in rows if (p := proof_problem(ROOT, proof))]
-    assert problems == []
-    reached = {route for _, rows in CALLERS.values() for route, _ in rows}
-    assert sorted(set(DELETES) - reached) == [], "DELETE routes no web caller reaches"
+                 for k, (_, rows) in callers.items() for route, proof in rows if kind_problem(route, "confirm", proof)]
+    problems += [f"{k}: {p}" for k, (_, rows) in callers.items() for _, proof in rows if (p := proof_problem(ROOT, proof))]
+    reached = {route for _, rows in callers.values() for route, _ in rows}
+    problems += [f"{route}: no web caller reaches it" for route in sorted(set(deletes) - reached)]
+    return problems
+
+
+def test_every_web_caller_of_a_delete_is_listed_with_its_own_proof():
+    found = {k: n for k, n in delete_senders(web_sources(ROOT)).items() if not in_manager(k)}
+    assert len(found) >= 23
+    assert caller_problems(found, CALLERS, DELETES) == []
+
+
+def test_every_manager_delete_route_is_listed(world):
+    live = delete_routes(create_manager_app(world.deps))
+    assert len(live) >= 2
+    assert sorted(live - set(MANAGER_DELETES)) == [], "manager DELETE routes with no row in MANAGER_DELETES"
+    assert sorted(set(MANAGER_DELETES) - live) == [], "rows in MANAGER_DELETES for routes the manager no longer has"
+    found = [p for route, (kind, proof) in MANAGER_DELETES.items() if (p := kind_problem(route, kind, proof))]
+    found += [f"{route}: {p}" for route, (_, proof) in MANAGER_DELETES.items() if (p := proof_problem(ROOT, proof))]
+    assert found == []
+
+
+def test_every_setup_window_caller_of_a_delete_is_listed_with_its_own_proof():
+    sources = web_sources(ROOT)
+    assert sum(in_manager(path) for path in sources) >= 10, "the setup window's sources are read too"
+    found = {k: n for k, n in delete_senders(sources).items() if in_manager(k)}
+    assert len(found) >= 2
+    assert caller_problems(found, MANAGER_CALLERS, MANAGER_DELETES) == []
+
+
+def test_a_setup_window_delete_is_held_to_the_manager_routes():
+    """A new DELETE in the setup window fails until it is listed; one sent to an app route, or listed against a route
+    the manager doesn't have, fails too."""
+    found = {f"{M}/screens/Ask.tsx::direct": 1, f"{M}/screens/Backups.tsx::direct": 1, f"{M}/screens/Installed.tsx::direct": 1,
+             f"{M}/screens/New.tsx::direct": 1}
+    assert caller_problems(found, MANAGER_CALLERS, MANAGER_DELETES) == [
+        f"{M}/screens/New.tsx::direct: sends 1, listed nowhere: name each with its proof"]
+    wrong = {**MANAGER_CALLERS, f"{M}/screens/New.tsx::direct": (1, (("DELETE /api/books/sample", CALLERS[
+        "web/src/book/sample/Sample.tsx::direct"][1][0][1]),))}
+    assert caller_problems(found, wrong, MANAGER_DELETES) == [f"{M}/screens/New.tsx::direct: DELETE /api/books/sample isn't a listed route"]
 
 
 def test_the_caller_scan_notices_a_second_caller():

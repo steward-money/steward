@@ -1,18 +1,26 @@
+import re
 from datetime import datetime, timedelta
 
 from sqlalchemy import Integer, String, cast, or_, select, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
+from steward.auth.common_passwords import MAX_PASSWORD_LEN, MIN_PASSWORD_LEN, is_common
 from steward.auth.passwords import hash_password, verify_password
-from steward.db.directory_models import DirectoryMeta, User
+from steward.db.directory_models import DirectoryMeta, Membership, User
 
 LOCK_AFTER = 5             # wrong passwords from one device for one account, inside LOCK_MINUTES (auth/devices.py)
 LOCK_MINUTES = 15
 ACCOUNT_LOCK_AFTER = 50    # wrong passwords in a row for one account from devices it doesn't know: the backstop (#7)
-MIN_PASSWORD_LEN = 12
+TOO_SHORT = f"Use at least {MIN_PASSWORD_LEN} characters."
+TOO_LONG = "Use at most 1,024 characters."
+TOO_COMMON = "That password is on a list of common ones. A short sentence works well."
 _DUMMY_HASH = hash_password("dummy-password-not-used")
 MISSES = "sign_in_misses"   # directory_meta: the row miss() changes
+EMAIL_RULE = "Enter an email address, or leave this empty."
+EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+MAX_EMAIL_LEN = 200         # user.email's column
+NOT_YOURS_TO_RESET = "You can reset a password only for people in books you manage."
 
 
 class UserExists(ValueError):
@@ -33,9 +41,50 @@ class WeakPassword(ValueError):
     pass
 
 
-def _check_strength(password: str) -> None:
+class BadEmail(ValueError):
+    pass
+
+
+def clean_email(raw: object) -> str | None:
+    """An email as typed: nothing (None, empty or spaces) is no address; anything else must look like one."""
+    if raw is None:
+        return None
+    if not isinstance(raw, str):
+        raise BadEmail(EMAIL_RULE)
+    email = raw.strip().lower()
+    if not email:
+        return None
+    if len(email) > MAX_EMAIL_LEN or not EMAIL_RE.fullmatch(email):
+        raise BadEmail(EMAIL_RULE)
+    return email
+
+
+def check_new_password(password: str) -> None:
+    """Spec 7.4, claim S19: 12 to 1,024 characters, counted in code points, of any kind, and not on the list of common
+    and leaked passwords inside Steward (auth/common_passwords.py). No rule about symbols, numbers or capitals."""
     if len(password) < MIN_PASSWORD_LEN:
-        raise WeakPassword(f"Use at least {MIN_PASSWORD_LEN} characters.")
+        raise WeakPassword(TOO_SHORT)
+    if len(password) > MAX_PASSWORD_LEN:
+        raise WeakPassword(TOO_LONG)
+    if is_common(password):
+        raise WeakPassword(TOO_COMMON)
+
+
+def _check_strength(password: str) -> None:
+    """Every password set goes through here: create_user and set_password. The hash is of the password exactly as
+    typed, so passwords set before the list keep working."""
+    check_new_password(password)
+
+
+def can_reset(db: Session, me_id: int, target_id: int) -> bool:
+    """Whether `me_id` may reset `target_id`'s password (or invite them again): someone else, in at least one book,
+    and every book they are in is one `me_id` manages."""
+    if me_id == target_id:
+        return False
+    theirs = set(db.scalars(select(Membership.book_id).where(Membership.user_id == target_id)))
+    managed = set(db.scalars(select(Membership.book_id).where(Membership.user_id == me_id,
+                                                              Membership.role == "manager")))
+    return bool(theirs) and theirs <= managed
 
 
 def find_user(db: Session, username_or_email: str) -> User | None:
@@ -43,10 +92,11 @@ def find_user(db: Session, username_or_email: str) -> User | None:
     return db.scalar(select(User).where(or_(User.username == key, User.email == key)))
 
 
-def create_user(db: Session, username: str, email: str, display_name: str, password: str) -> User:
+def create_user(db: Session, username: str, email: str | None, display_name: str, password: str) -> User:
+    """`email` None or empty makes an account with no address."""
     _check_strength(password)
-    username, email = username.strip().lower(), email.strip().lower()
-    if find_user(db, username) or find_user(db, email):
+    username, email = username.strip().lower(), (email or "").strip().lower() or None
+    if find_user(db, username) or (email is not None and find_user(db, email)):
         raise UserExists(username)
     u = User(username=username, email=email, display_name=display_name,
              password_hash=hash_password(password))
@@ -56,8 +106,11 @@ def create_user(db: Session, username: str, email: str, display_name: str, passw
 
 
 def set_password(db: Session, user: User, password: str) -> None:
+    """Every password set goes through here (changing your own, a manager's reset, the CLI's and the setup window's
+    reset, an emailed reset), so from here on the person has one: a passkey-only member reset by a manager can change it."""
     _check_strength(password)
     user.password_hash = hash_password(password)
+    user.password_set = True
     user.failed_logins = 0
     user.locked_until = None
     db.commit()

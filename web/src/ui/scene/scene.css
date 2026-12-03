@@ -1,0 +1,74 @@
+/* The setup scene's paint. Values are the site's, from steward-site's steward-theme/index.css: the day set on :root,
+   each other phase copying that file's :root[data-phase] values (a phase it leaves alone repeats the day value). */
+:root {
+  --scene-sky-top: #BCD3E6; --scene-sky-mid: #DCE7EE; --scene-hill-far: #C9D0B0; --scene-hill-near: #A3AE84; --scene-hill-front: #8F9C70;
+  --scene-water: #A9C5DC; --scene-trunk: #6B5847; --scene-crown: #658A47; --scene-crown-2: #86A85E; --scene-house: #EFE7DA;
+  --scene-roof: #7E4436; --scene-door: #5D3A2E; --scene-window: #DCE5EB; --scene-lit: #F6D7A8; --scene-path: #D8CCB4; --scene-sun: #FFF4D6;
+}
+:root[data-phase="sunrise"] {
+  --scene-sky-top: #E9B9A0; --scene-sky-mid: #F6DCC8; --scene-hill-far: #D6C3A4; --scene-hill-near: #B0A47E; --scene-hill-front: #9B8F6B;
+  --scene-water: #E6C7B4; --scene-trunk: #6B5847; --scene-crown: #658A47; --scene-crown-2: #86A85E; --scene-house: #EFE7DA;
+  --scene-roof: #7E4436; --scene-door: #5D3A2E; --scene-window: #F6D7A8; --scene-lit: #F6D7A8; --scene-path: #D8CCB4; --scene-sun: #FFE3BC;
+}
+:root[data-phase="morning"] {
+  --scene-sky-top: #B5D0E4; --scene-sky-mid: #DDE9EE; --scene-hill-far: #C9D0B0; --scene-hill-near: #A3AE84; --scene-hill-front: #8F9C70;
+  --scene-water: #A9C5DC; --scene-trunk: #6B5847; --scene-crown: #658A47; --scene-crown-2: #86A85E; --scene-house: #EFE7DA;
+  --scene-roof: #7E4436; --scene-door: #5D3A2E; --scene-window: #DCE5EB; --scene-lit: #F6D7A8; --scene-path: #D8CCB4; --scene-sun: #FFF4D6;
+}
+:root[data-phase="afternoon"] {
+  --scene-sky-top: #C3D2DC; --scene-sky-mid: #EDE6D4; --scene-hill-far: #D0CCA9; --scene-hill-near: #A8A979; --scene-hill-front: #8F9C70;
+  --scene-water: #B4C8D6; --scene-trunk: #6B5847; --scene-crown: #658A47; --scene-crown-2: #86A85E; --scene-house: #EFE7DA;
+  --scene-roof: #7E4436; --scene-door: #5D3A2E; --scene-window: #DCE5EB; --scene-lit: #F6D7A8; --scene-path: #D8CCB4; --scene-sun: #FFECC4;
+}
+:root[data-phase="evening"] {
+  --scene-sky-top: #D9A07E; --scene-sky-mid: #F2CFAE; --scene-hill-far: #CAB08E; --scene-hill-near: #A09068; --scene-hill-front: #8C7D59;
+  --scene-water: #E3B693; --scene-trunk: #6B5847; --scene-crown: #658A47; --scene-crown-2: #86A85E; --scene-house: #EFE7DA;
+  --scene-roof: #7E4436; --scene-door: #5D3A2E; --scene-window: #F6D7A8; --scene-lit: #F6D7A8; --scene-path: #D8CCB4; --scene-sun: #FFC48C;
+}
+/* Night, dawn and dusk share the dark house, tree and window (the site's one block); the night sky is the base here,
+   and dusk and dawn then repaint the sky, hills, water and sun. */
+:root[data-phase="dusk"], :root[data-phase="dawn"], :root[data-phase="night"], .theme-dark {
+  --scene-sky-top: #050B18; --scene-sky-mid: #0E1A31; --scene-hill-far: #17233A; --scene-hill-near: #111B2E; --scene-hill-front: #0C1424;
+  --scene-water: #1E2E4C; --scene-trunk: #0E1522; --scene-crown: #142035; --scene-crown-2: #1A2841; --scene-house: #2A3348;
+  --scene-roof: #1A2133; --scene-door: #151B2B; --scene-window: #F3C66B; --scene-lit: #F3C66B; --scene-path: #2C3549; --scene-sun: #D9E1F2;
+}
+:root[data-phase="dusk"] {
+  --scene-sky-top: #2E2B48; --scene-sky-mid: #5B4A63; --scene-hill-far: #3F4560; --scene-hill-near: #2F3650; --scene-hill-front: #262C42;
+  --scene-water: #4C4F72; --scene-sun: #F0A08C;
+}
+:root[data-phase="dawn"] {
+  --scene-sky-top: #1F2A48; --scene-sky-mid: #4C4D6E; --scene-hill-far: #3A4664; --scene-hill-near: #2C3754; --scene-hill-front: #232C46;
+  --scene-water: #46507A; --scene-sun: #E6AAA0;
+}
+
+/* The scene's own size: as wide as its box, and as tall as its 400:110 drawing at that width, up to 110px. A narrow box
+   then shows the whole drawing; a wide one crops only the sky's top (slice, xMidYMax). Never a fixed height, which on a
+   box narrower than 400px would crop the sides and leave the drawing reaching past them. */
+.scene { display: block; width: 100%; height: auto; max-height: 110px; }
+
+/* The window and its glow. Dark is the unlit window; warming and lit show the finished, lit state with no motion. */
+.scene__window { fill: var(--scene-window); }
+.scene__window[data-light='lit'], .scene__window[data-light='warming'] { fill: var(--scene-lit); }
+.scene__glow { fill: var(--scene-lit); opacity: 0; }
+.scene__glow[data-light='lit'], .scene__glow[data-light='warming'] { opacity: 0.55; }
+
+/* The smoke: drawn still, three puffs in the air above the chimney. */
+.scene__puff { fill: var(--scene-house); opacity: 0.7; }
+
+/* The check: undrawn is hidden, drawn is whole. */
+.drawn-check__path { stroke: var(--pace-4); stroke-dasharray: 24; stroke-dashoffset: 24; }
+.drawn-check__path[data-drawn='true'] { stroke-dashoffset: 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .scene__path { stroke-dasharray: 150; stroke-dashoffset: 150; animation: scene-path 1.2s var(--ease) 0.3s 1 forwards; }
+  @keyframes scene-path { to { stroke-dashoffset: 0; } }
+  .scene__window[data-light='warming'] { animation: scene-warm 0.9s var(--ease) 1 both; }
+  .scene__glow[data-light='warming'] { animation: scene-glow 0.9s var(--ease) 1 both; }
+  .drawn-check__path { transition: stroke-dashoffset 0.4s var(--ease); }
+  .scene__puff { animation: scene-smoke 3.6s ease-out infinite both; }
+  .scene__puff:nth-child(2) { animation-delay: 1.2s; }
+  .scene__puff:nth-child(3) { animation-delay: 2.4s; }
+  @keyframes scene-smoke { from { transform: translateY(8px); opacity: 0.7; } to { transform: translateY(-10px); opacity: 0; } }
+  @keyframes scene-warm { from { fill: var(--scene-window); } to { fill: var(--scene-lit); } }
+  @keyframes scene-glow { from { opacity: 0; } to { opacity: 0.55; } }
+}

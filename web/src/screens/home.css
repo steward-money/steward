@@ -32,6 +32,8 @@
 .verdict__out { background: var(--chart-out); }
 .verdict__legend { display: flex; justify-content: space-between; gap: var(--s-2); font-size: var(--fs-1); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 .verdict__payday { margin: 0; font-size: var(--fs-2); }
+/* The payday moment's room (Verdict.tsx): as tall as the line and its coins (moments.css), before that part loads. */
+.verdict__payday-room { min-height: 40px; }
 .verdict__joy { margin: 0; display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-2); color: var(--ink-muted); }
 .verdict__joy .i { flex: none; color: var(--money-in); }
 .verdict__joy.is-new { animation: home-joy 400ms var(--ease) both; }

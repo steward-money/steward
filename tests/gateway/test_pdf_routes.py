@@ -8,6 +8,7 @@ import tempfile
 import threading
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
@@ -17,6 +18,7 @@ from steward_gateway.bodycap import limit_for
 from steward_gateway.pdf import PDF_OFF, PdfReader
 from steward_gateway.redact.patterns import PatternDetector
 from steward_gateway.secrets import write_private
+from steward_pdf import confine
 from steward_pdf import sandbox as S
 from tests.gateway.fakes import FakeCategorizer, FakeStatementModel
 from tests.statement_files import pdf
@@ -65,6 +67,7 @@ def test_an_off_reader_answers_503_before_reading_the_body(gw_cfg):
         assert (r.status_code, r.json()) == (503, {"error": PDF_OFF})
 
 
+@pytest.mark.confined_child
 def test_walled_it_lists_both_and_opens_a_statement_in_the_real_sandbox(gw_cfg):
     data = pdf("chase_checking")[0]
     with gateway(gw_cfg, PdfReader(check=lambda: WALLED)) as c:
@@ -172,12 +175,14 @@ def test_the_pdf_reader_imports_no_anthropic_client():
 
 
 def test_pdf_check_says_whether_gateway_opens_pdfs(monkeypatch):
+    monkeypatch.setattr(confine, "_machine", lambda: "x86_64")         # the machine the sandbox is built for
     monkeypatch.setattr(S, "confinement", lambda **_k: dict(WALLED))
     r = CliRunner().invoke(cli.app, ["pdf-check"])
     assert r.exit_code == 0 and "This machine opens PDFs for Steward." in r.output
     monkeypatch.setattr(S, "confinement", lambda **_k: {**WALLED, "walled": False, "probe": "allowed"})
     r = CliRunner().invoke(cli.app, ["pdf-check"])
     assert r.exit_code == 1 and "Reads walled off (Landlock): off" in r.output and "docs/guides/gateway.md" in r.output
+    assert "This computer is" not in r.output
 
 
 def test_pdf_check_says_it_cant_tell_without_a_probe_file(monkeypatch):
@@ -187,3 +192,35 @@ def test_pdf_check_says_it_cant_tell_without_a_probe_file(monkeypatch):
     assert r.exit_code == 1
     assert "Reads walled off (Landlock): can't tell (no probe file)" in r.output
     assert "Reads walled off (Landlock): off" not in r.output and "won't open PDFs" in r.output
+
+
+def test_health_says_whether_this_machine_opens_pdfs(gw_cfg):
+    """An older Steward ignores the key; a newer one tells "can't open PDFs here" from "needs an update"."""
+    with gateway(gw_cfg, PdfReader(check=lambda: {**WALLED, "confined": False}, extract=never, render=never)) as c:
+        assert c.get("/v1/health", headers=AUTH).json()["opens_pdfs"] is False
+    with gateway(gw_cfg, PdfReader(check=lambda: WALLED, extract=never, render=never)) as c:
+        assert c.get("/v1/health", headers=AUTH).json()["opens_pdfs"] is True
+
+
+def test_pdf_check_names_the_machine_where_the_sandbox_doesnt_run(monkeypatch):
+    """Even a report that says the wall holds is refused on a machine the filter isn't built for, and the reason comes
+    before the refusal."""
+    monkeypatch.setattr(confine, "_machine", lambda: "armv7l")
+    monkeypatch.setattr(S, "confinement", lambda **_k: dict(WALLED))
+    r = CliRunner().invoke(cli.app, ["pdf-check"])
+    assert r.exit_code == 1 and "This computer is armv7l. The PDF sandbox runs only on x86_64 and arm64." in r.output
+    assert r.output.index("This computer is armv7l.") < r.output.index("won't open PDFs")
+    assert "This machine opens PDFs for Steward." not in r.output
+
+
+def test_pdf_check_on_arm64_follows_the_kernel_not_the_processor(monkeypatch):
+    """arm64 is built for: with the filter and the wall up it opens PDFs, and with Landlock off (Docker Desktop's
+    kernel may have it off) it says which of the two is missing and never blames the processor."""
+    monkeypatch.setattr(confine, "_machine", lambda: "aarch64")
+    monkeypatch.setattr(S, "confinement", lambda **_k: dict(WALLED))
+    r = CliRunner().invoke(cli.app, ["pdf-check"])
+    assert r.exit_code == 0 and "This machine opens PDFs for Steward." in r.output
+    monkeypatch.setattr(S, "confinement", lambda **_k: {**WALLED, "walled": False, "probe": "read"})
+    r = CliRunner().invoke(cli.app, ["pdf-check"])
+    assert r.exit_code == 1 and "Seccomp filter: on" in r.output and "Reads walled off (Landlock): off" in r.output
+    assert "This computer is" not in r.output and "won't open PDFs" in r.output

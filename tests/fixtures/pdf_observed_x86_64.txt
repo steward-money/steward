@@ -1,0 +1,23 @@
+# What the confined PDF reader calls on x86_64 once its filter is on: strace's list from
+# `python -m tests.pdf_trace confined` (project 7, Task 6), the real child with its filter and its wall up, over every
+# kind of file the tests read. Nothing came back EPERM or ENOSYS, and each answer matched the untraced child's.
+# Run by hand on 2026-11-29, since no workflow traces x86_64: Linux 6.18 x86_64, CPython 3.12.3, strace 6.8.
+# Lines are `call <name>` and `refused <name> <ERRNO>`, sorted.
+call brk
+call close
+call exit_group
+call fstat
+call futex
+call getdents64
+call ioctl
+call lseek
+call mmap
+call mremap
+call munmap
+call newfstatat
+call openat
+call prctl
+call read
+call rt_sigaction
+call stat
+call write

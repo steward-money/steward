@@ -1,0 +1,44 @@
+# The redaction eval on arm64, inside the gateway image that ships (the shipped CPU torch, the redaction model
+# downloaded from its pinned commit). The image is built here and loaded, never pushed or changed. This doesn't gate
+# release.yml; the release gate's checklist does, and a red run blocks announcing the release.
+name: arm64-eval
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  redaction:
+    if: github.repository == 'steward-money/steward'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          version: v0.39.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/gateway/Dockerfile
+          platforms: linux/arm64
+          push: false
+          load: true
+          tags: steward-gateway:arm64-eval
+      # A throwaway container from that image: the tests are mounted read-only and pytest is installed into the
+      # container's venv, so the image itself never changes. Both versions are the ones uv.lock pins.
+      - name: Redaction eval on arm64
+        env:
+          PYTEST: "9.2.0"
+          PYTEST_TIMEOUT: "2.4.0"
+        run: |
+          docker run --rm --user 0 -e PYTEST -e PYTEST_TIMEOUT -v "$PWD/tests:/app/tests:ro" --entrypoint sh steward-gateway:arm64-eval -c \
+            'uv pip install --python /app/.venv/bin/python --no-cache "pytest==$PYTEST" "pytest-timeout==$PYTEST_TIMEOUT" \
+             && cd /app && /app/.venv/bin/python -m pytest -q -p no:cacheprovider -m models tests/gateway/test_models_eval.py \
+             && steward-gateway eval redaction'

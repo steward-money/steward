@@ -2,7 +2,6 @@
 
 ## Quick starts
 
-- [Try the demo in 5 minutes](quickstart/demo.md): run a made-up household on your machine and look around.
 - [Install for your household](quickstart/install.md): the shortest safe path to your own Steward.
 
 ## Guides
@@ -16,6 +15,8 @@
 - [Speed up the gateway with a GPU](guides/gpu.md): build a CUDA or ROCm gateway on your own machine.
 - [Upgrade Steward](guides/upgrade.md): move to a new version.
 - [Move Steward to a new machine](guides/move.md): carry your books across.
+- [Open Steward's setup window](guides/setup-window.md): open it again, and why it closes itself.
+- [Remove Steward, or reset Docker Desktop](guides/remove.md): where the books are and what removes them.
 
 ## Reference
 
@@ -35,6 +36,7 @@
 
 What changed in each release, what to do before upgrading, and how to check the images. The same notes are on the [Releases page](https://github.com/steward-money/steward/releases).
 
+- [0.2.0-rc.1](releases/0.2.0-rc.1.md), a release candidate
 - [0.1.2](releases/0.1.2.md)
 - [0.1.1](releases/0.1.1.md)
 - [0.1.0](releases/0.1.0.md)

@@ -1,6 +1,6 @@
 // Which book the app is in, and how a book API path is spelled (spec 2.4). The /b/:slug screens set the book before
 // they render (book/BookScope.tsx); api() and the query cache read it. Screens keep writing '/api/accounts'.
-const TOP_LEVEL = ['/api/auth', '/api/users', '/api/books', '/api/invites', '/api/health', '/api/setup', '/api/install'];
+const TOP_LEVEL = ['/api/auth', '/api/users', '/api/books', '/api/invites', '/api/join', '/api/health', '/api/setup', '/api/install', '/api/password-check', '/api/spare-key', '/api/machine-check', '/api/install-health'];
 let current: string | null = null;
 
 export const currentBook = (): string | null => current;

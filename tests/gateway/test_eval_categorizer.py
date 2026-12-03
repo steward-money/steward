@@ -117,3 +117,52 @@ def test_ollama_not_answering_prints_one_plain_line_and_exits_1(gw_cfg, monkeypa
     monkeypatch.setattr(E, "Categorizer", lambda *a, **k: FakeCategorizer(ready=False))
     r = CliRunner().invoke(cli.app, ["eval", "categorizer", "--model", "m1:a", "--set", str(_set(tmp_path))])
     assert r.exit_code == 1 and r.output.strip() == "Ollama isn't answering with m1:a."
+
+
+class FakeOllamaPs:
+    def __init__(self, *a, **k):
+        pass
+
+    async def accelerated(self):
+        return True
+
+    async def close(self):
+        pass
+
+
+def _short(monkeypatch, gw_cfg, cat):
+    monkeypatch.setattr(cli, "load_config", lambda: gw_cfg)
+    monkeypatch.setattr(E, "Categorizer", lambda *a, **k: cat)
+    monkeypatch.setattr(E, "Ollama", FakeOllamaPs)
+
+
+def test_the_short_categorizer_eval_runs_one_batch_and_five_singles(gw_cfg, monkeypatch):
+    fake = FakeCategorizer(answers=lambda d: Answer("dining", None))
+    _short(monkeypatch, gw_cfg, fake)
+    r = CliRunner().invoke(cli.app, ["eval", "categorizer", "--short", "--json"])
+    assert r.exit_code == 0, r.output
+    assert len(r.output.strip().splitlines()) == 1
+    d = json.loads(r.output)
+    assert set(d) == {"model", "rows", "batch_ms", "single_p95_ms", "accuracy", "coverage", "gpu"}
+    assert d["rows"] == 50 and d["model"] == gw_cfg.categorizer_model and d["gpu"] is True
+    assert [len(c) for c in fake.calls] == [50, 1, 1, 1, 1, 1]
+    assert d["coverage"] == 1.0
+
+
+def test_a_slow_model_still_exits_zero_and_ollama_away_exits_one(gw_cfg, monkeypatch):
+    clock = iter(range(0, 10_000_000, 10))
+    monkeypatch.setattr(E.time, "perf_counter", lambda: next(clock))
+    _short(monkeypatch, gw_cfg, FakeCategorizer())
+    r = CliRunner().invoke(cli.app, ["eval", "categorizer", "--short", "--json"])
+    assert r.exit_code == 0 and json.loads(r.output)["batch_ms"] > E.BATCH_MS
+    for cat in (FakeCategorizer(ready=False), FakeCategorizer(away=True)):
+        _short(monkeypatch, gw_cfg, cat)
+        r = CliRunner().invoke(cli.app, ["eval", "categorizer", "--short", "--json"])
+        assert r.exit_code == 1 and json.loads(r.output) == {"error": "away"}
+
+
+def test_json_needs_short_and_the_long_eval_is_unchanged(gw_cfg, monkeypatch, tmp_path):
+    _short(monkeypatch, gw_cfg, FakeCategorizer())
+    assert CliRunner().invoke(cli.app, ["eval", "categorizer", "--json"]).exit_code == 2
+    r = CliRunner().invoke(cli.app, ["eval", "categorizer", "--set", str(_set(tmp_path))])
+    assert r.output.startswith("Categorizer eval,") and "Comparison" in r.output

@@ -94,13 +94,13 @@ _SPELL = dict(zip("0123456789", "zero one two three four five six seven eight ni
 _RUNS = re.compile(r"\d(?:[\s\-.()/]*\d)*")
 _WORD_DIGITS = {w: str(i) for i, w in enumerate("zero one two three four five six seven eight nine".split())} | {"oh": "0"}
 _DIGIT_TOKEN = re.compile(rf"(?<![^\W_]|•)(?:{'|'.join(_WORD_DIGITS)})(?![^\W_]|•)|\d+")
-_SPOKEN_JOIN = re.compile(r"(?:[^\w•]|_)+(?:and|then|dash)(?:[^\w•]|_)+")
+_SPOKEN_JOIN = re.compile(r"(?:[^\w•]|_)+(?:(?:and|then|dash)(?:[^\w•]|_)+)+")
 
 
 def spelled_digit_runs(text: str) -> list[str]:
     """Numbers written at least partly in words ("nine zero zero ...", "nine zero zero 12 3456") as digit strings,
     matched on the normal form like the production pass, so an unredacted spelled-out number is seen. Tokens join
-    across any stretch with no letter in it, and two digit words also across one spoken "and", "then" or "dash"."""
+    across any stretch with no letter in it, and a digit word and any token also across spoken "and", "then" or "dash"."""
     t = fold(plain(text)).casefold()
     runs: list[list[str]] = []
     prev = None
@@ -108,7 +108,7 @@ def spelled_digit_runs(text: str) -> list[str]:
         tok = m.group()
         if prev is not None:
             gap = t[prev.end():m.start()]
-            words = not tok.isdigit() and not prev.group().isdigit()
+            words = not tok.isdigit() or not prev.group().isdigit()    # a joining word needs a digit word on a side
             if not any(c.isalpha() for c in gap) or (words and _SPOKEN_JOIN.fullmatch(gap)):
                 runs[-1].append(tok)
                 prev = m

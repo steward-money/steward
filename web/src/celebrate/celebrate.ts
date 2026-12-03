@@ -37,7 +37,7 @@ function play(el: Element, frames: Keyframe[], opts: KeyframeAnimationOptions): 
 const removeAfter = (el: Element, ms: number) => { window.setTimeout(() => { el.remove(); }, ms); };
 
 // Issue #14: the page's CSP requires Trusted Types, so markup reaches innerHTML only through this one named policy
-// (TRUSTED_TYPES_POLICY in steward/api/headers.py), and the policy lets through only the moments' own fixed SVG.
+// (TRUSTED_TYPES_POLICIES in steward/api/headers.py), and the policy lets through only the moments' own fixed SVG.
 type HtmlPolicy = { createHTML: (markup: string) => unknown };
 type TrustedTypes = { createPolicy: (name: string, rules: { createHTML: (markup: string) => string }) => HtmlPolicy };
 const FIXED = new Set(Object.values(MOMENTS).map((m) => m.svg));

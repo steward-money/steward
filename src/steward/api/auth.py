@@ -87,11 +87,16 @@ def logout(request: Request, db: Session = Depends(directory_db)):
     return resp
 
 
+def _me_out(u: User) -> dict:
+    """`password` is false for a member who joined by an invite link and signs in only with a passkey."""
+    return {**_user_out(u), "email": u.email, "prefs": _prefs(u), "password": u.password_set}
+
+
 @router.get("/me")
 def me(request: Request, found=Depends(current_session), db: Session = Depends(directory_db)):
     from steward.api.books import books_for
     u, s = found
-    return {"user": {**_user_out(u), "email": u.email, "prefs": _prefs(u)},
+    return {"user": _me_out(u),
             "session": {"id": s.id, "device_label": s.device_label, "created_at": s.created_at.isoformat()},
             "books": books_for(request, db, u.id),
             "gateway_name": gateway_name.current(),   # spec 2026-11-05, section 7
@@ -99,13 +104,17 @@ def me(request: Request, found=Depends(current_session), db: Session = Depends(d
 
 
 NAME = "Enter a name of up to 80 characters."
+EMAIL_TAKEN = "That address is already used by another account."
+NEEDS_PASSWORD = "Enter your current password to change your email."
 
 
 @router.patch("/me")
-def change_me(me: User = Depends(current_user), body: dict = Depends(json_object), db: Session = Depends(directory_db)):
-    """Each person changes only their own display name (onboarding: About you) and their own Celebrations and Sound
-    (phase 17 spec 3.6). An empty body still asks for the name."""
-    unknown = sorted(set(body) - {"display_name", *PREFS})
+def change_me(request: Request, me: User = Depends(current_user), body: dict = Depends(json_object),
+              db: Session = Depends(directory_db)):
+    """Each person changes only their own display name (onboarding: About you), their own Celebrations and Sound
+    (phase 17 spec 3.6) and their own email, which needs the current password because a reset link goes to it. An
+    empty body still asks for the name."""
+    unknown = sorted(set(body) - {"display_name", "email", "current_password", *PREFS})
     if unknown:
         raise bad(f"Unknown field: {unknown[0]}.")
     name = text(body.get("display_name"), NAME, 80) if not body or "display_name" in body else None
@@ -113,13 +122,25 @@ def change_me(me: User = Depends(current_user), body: dict = Depends(json_object
         if k in body and not isinstance(body[k], bool):
             raise bad(ON_OFF)
     u = db.get(User, me.id)
+    if "email" in body:
+        password = body.get("current_password")
+        if not isinstance(password, str) or not password:
+            raise HTTPException(403, detail={"error": NEEDS_PASSWORD, "field": "current_password"})
+        try:
+            email = users.clean_email(body["email"])
+        except users.BadEmail as e:
+            raise bad(str(e), field="email") from None
+        require_current_password(request, db, u, password, now())
+        if email is not None and db.scalar(select(User.id).where(User.email == email, User.id != u.id)) is not None:
+            raise bad(EMAIL_TAKEN, 409, field="email")
+        u.email = email
     if name is not None:
         u.display_name = name
     for k in PREFS:
         if k in body:
             setattr(u, k, body[k])
     db.commit()
-    return {"user": {**_user_out(u), "prefs": _prefs(u)}}
+    return {"user": _me_out(u)}
 
 
 @router.get("/sessions")
@@ -168,6 +189,9 @@ def require_current_password(request: Request, db: Session, me: User, password: 
     lockouts.cleared(device, account)
 
 
+PASSKEY_ONLY = "You sign in with a passkey, so there's no password to change."
+
+
 class ChangePasswordIn(BaseModel):
     current_password: str
     new_password: str
@@ -177,12 +201,14 @@ class ChangePasswordIn(BaseModel):
 def change_password(body: ChangePasswordIn, request: Request, found=Depends(current_session),
                     db: Session = Depends(directory_db)):
     me, this_session = found
+    if not me.password_set:   # before the check: the password nobody knows is never tried, and no try is charged
+        raise HTTPException(409, detail={"error": PASSKEY_ONLY})
     t = now()
     require_current_password(request, db, me, body.current_password, t)
     try:
         users.set_password(db, me, body.new_password)
     except users.WeakPassword as e:
-        raise HTTPException(400, detail={"error": str(e)})
+        raise bad(str(e), 400, "new_password") from None
     reset.close_open_resets(db, me.id, t)
     sessions.revoke_all_for_user(db, me.id, t, keep=this_session.id)  # commits
     resp = Response(status_code=204)
@@ -224,7 +250,7 @@ def do_reset(body: ResetIn, request: Request, response: Response, db: Session = 
     except reset.BadToken:
         raise HTTPException(400, detail={"error": reset.LINK_GONE, "gone": True})   # the page drops its form (#19)
     except users.WeakPassword as e:
-        raise HTTPException(400, detail={"error": str(e)})
+        raise bad(str(e), 400, "password") from None
     # Issue #7: the new password voids every device's note. This device chose it, from the emailed link, so it gets a
     # note for it, as a password change does, and isn't held by its address's count when it signs in next.
     devices.signed_in(request, response, u)
@@ -234,21 +260,9 @@ def do_reset(body: ResetIn, request: Request, response: Response, db: Session = 
 users_router = APIRouter(prefix="/api/users")
 
 
-NOT_YOURS_TO_RESET = "You can reset a password only for people in books you manage."
-
-
 def _shared_ids(db: Session, me_id: int):
     mine = select(Membership.book_id).where(Membership.user_id == me_id)
     return select(Membership.user_id).where(Membership.book_id.in_(mine))
-
-
-def _can_reset(db: Session, me_id: int, target_id: int) -> bool:
-    if me_id == target_id:
-        return False
-    theirs = set(db.scalars(select(Membership.book_id).where(Membership.user_id == target_id)))
-    managed = set(db.scalars(select(Membership.book_id).where(Membership.user_id == me_id,
-                                                              Membership.role == "manager")))
-    return bool(theirs) and theirs <= managed
 
 
 def _managed_ids(me_id: int):
@@ -262,7 +276,7 @@ def list_users(me: User = Depends(current_user), db: Session = Depends(directory
     rows = db.scalars(select(User).where(or_(User.id.in_(_shared_ids(db, me.id)), User.id == me.id)).order_by(User.id))
     managed = set(db.scalars(_managed_ids(me.id))) | {me.id}
     return {"users": [{"id": u.id, "username": u.username, "display_name": u.display_name,
-                       "can_reset": _can_reset(db, me.id, u.id)} | ({"email": u.email} if u.id in managed else {})
+                       "can_reset": users.can_reset(db, me.id, u.id)} | ({"email": u.email} if u.id in managed else {})
                       for u in rows]}
 
 
@@ -275,11 +289,11 @@ def reset_other(uid: int, body: ResetOtherIn, request: Request, me: User = Depen
     target = db.scalar(select(User).where(User.id == uid, User.id.in_(_shared_ids(db, me.id))))
     if target is None:
         raise HTTPException(404, detail={"error": "No such person."})
-    if not _can_reset(db, me.id, uid):
-        raise HTTPException(403, detail={"error": NOT_YOURS_TO_RESET})
+    if not users.can_reset(db, me.id, uid):
+        raise HTTPException(403, detail={"error": users.NOT_YOURS_TO_RESET})
     try:
         users.set_password(db, target, body.password)
     except users.WeakPassword as e:
-        raise HTTPException(400, detail={"error": str(e)})
+        raise bad(str(e), 400, "password") from None
     reset.start_clean(db, target.id, now())   # recovery starts clean; they re-add devices
     return Response(status_code=204)

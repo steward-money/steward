@@ -143,7 +143,7 @@ def addresses(directory: Engine, ids) -> dict[int, str]:
     if not wanted:
         return {}
     with Session(directory) as s:
-        return dict(s.execute(select(User.id, User.email).where(User.id.in_(wanted))).all())
+        return dict(s.execute(select(User.id, User.email).where(User.id.in_(wanted), User.email.is_not(None))).all())
 
 
 def deliver(mailer, to_ids: list[int], sent_ids: list[int], subject: str, text: str, html: str | None,

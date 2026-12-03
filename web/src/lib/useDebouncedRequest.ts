@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { isAbort } from '../api/client';
+import { isAbort } from './apiErrors';
 
 /** Spec 7: lever drags are debounced at 150 ms. The only debounce in the app. */
 export const DEBOUNCE_MS = 150;

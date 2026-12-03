@@ -1,4 +1,5 @@
-# The demo household, on this box only (docs/quickstart/demo.md):
+# Kept for scripts that already use it. To look around, use the sample household in Steward's own first run (docs/quickstart/install.md).
+# The demo household, on this box only:
 #   docker compose -f compose.demo.yml up          then open http://localhost:8420 and sign in with a demo login
 # Steward itself holds 8420 too. Beside a running install, pick another port for the demo:
 #   STEWARD_DEMO_PORT=8425 docker compose -f compose.demo.yml up          then open http://localhost:8425
@@ -7,7 +8,7 @@
 name: steward-demo
 services:
   steward:
-    image: ghcr.io/steward-money/steward:0.1.2
+    image: ghcr.io/steward-money/steward:${STEWARD_VERSION:-0.2.0-rc.1}
     ports:
       - "127.0.0.1:${STEWARD_DEMO_PORT:-8420}:8420"
     environment:

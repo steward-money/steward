@@ -34,6 +34,7 @@ def _post(client, sid, path, body=None):
     return client.post(f"/api/b/ours/import/statements/{sid}/{path}", json=body or {})
 
 
+@pytest.mark.confined_child
 def test_looks_right_remembers_the_layout_and_the_next_month_reads_alone(app, jr, db):
     stand_in = answering(app, StandIn())
     sid = _read(app, jr, "march.pdf", pdf("chase_card")[0])
@@ -47,6 +48,7 @@ def test_looks_right_remembers_the_layout_and_the_next_month_reads_alone(app, jr
     assert jr.get(f"/api/b/ours/import/statements/{april}").json()["state"] == "ready" and len(stand_in.calls) == 1
 
 
+@pytest.mark.confined_child
 def test_a_remembered_layout_belongs_to_its_book(app, client, margaret):
     login(client, "jr")
     jr = client
@@ -59,6 +61,7 @@ def test_a_remembered_layout_belongs_to_its_book(app, client, margaret):
     assert r.json()["state"] == "layout"
 
 
+@pytest.mark.confined_child
 def test_not_right_opens_row_review_and_remembers_nothing(app, jr, db):
     answering(app, StandIn())
     sid = _read(app, jr, "march.pdf", pdf("chase_card")[0])
@@ -75,6 +78,7 @@ def test_the_layout_answer_is_strict(app, jr):
     assert _post(jr, sid, "layout", {"answer": "right"}).status_code == 409
 
 
+@pytest.mark.confined_child
 def test_row_review_counts_the_gap_down_and_done_makes_it_ready(app, jr, db):
     answering(app, StandIn(answer=lambda sent, hint: pdf("chase_checking")[1].layout))
     sid = _read(app, jr, "off.pdf", pdf("chase_checking", "off")[0])
@@ -88,6 +92,7 @@ def test_row_review_counts_the_gap_down_and_done_makes_it_ready(app, jr, db):
     assert db.scalar(select(func.count()).select_from(UndoEntry)) == before
 
 
+@pytest.mark.confined_child
 def test_bad_row_ops_are_422(app, jr):
     answering(app, StandIn(answer=lambda sent, hint: pdf("chase_checking")[1].layout))
     sid = _read(app, jr, "off.pdf", pdf("chase_checking", "off")[0])
@@ -96,6 +101,7 @@ def test_bad_row_ops_are_422(app, jr):
         assert _post(jr, sid, "rows", body).status_code == 422, body
 
 
+@pytest.mark.confined_child
 def test_a_row_removed_twice_is_refused_so_restore_still_puts_it_back(app, jr):
     answering(app, StandIn(answer=lambda sent, hint: pdf("chase_checking")[1].layout))
     sid = _read(app, jr, "off.pdf", pdf("chase_checking", "off")[0])
@@ -105,6 +111,7 @@ def test_a_row_removed_twice_is_refused_so_restore_still_puts_it_back(app, jr):
     assert (r.status_code, r.json()["rows"][0]["state"]) == (200, "read")
 
 
+@pytest.mark.confined_child
 def test_import_anyway_only_while_off(app, jr, db):
     answering(app, StandIn())
     sid = _read(app, jr, "off.pdf", pdf("chase_checking", "off")[0])
@@ -127,6 +134,7 @@ def test_the_account_can_be_changed(app, jr, db):
     assert jr.patch(f"/api/b/ours/import/statements/{sid}", json={"account_id": "1"}).status_code == 422
 
 
+@pytest.mark.confined_child
 def test_try_again_requeues_a_failed_layout(app, jr, db):
     stand_in = answering(app, StandIn(answer=None))
     sid = _read(app, jr, "card.pdf", pdf("chase_card")[0])
@@ -152,6 +160,7 @@ def test_remove_restore_and_final(app, jr, db):
     assert jr.get(f"/api/b/ours/import/statements/{sid}").status_code == 404
 
 
+@pytest.mark.confined_child
 def test_forget_and_undo_and_the_layout_list(app, jr, db):
     answering(app, StandIn())
     sid = _read(app, jr, "march.pdf", pdf("chase_card")[0])

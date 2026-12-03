@@ -37,6 +37,7 @@ def test_the_key_can_live_on_its_own_mount_and_no_backup_holds_it(settings, key_
     assert stat.S_IMODE(key_file.stat().st_mode) == 0o600
     assert not (settings.data_dir / "steward.key").exists()
     assert runner.invoke(app, ["migrate"]).exit_code == 0
+    assert runner.invoke(app, ["create-user", "alex", "alex@x.com", "Alex", "--password", "pw-one-two-3"]).exit_code == 0  # an install with no account isn't backed up
     out = tmp_path_factory.mktemp("backups")
     r = runner.invoke(app, ["backup", "--dir", str(out)])
     assert r.exit_code == 0, r.output
@@ -53,6 +54,7 @@ def test_the_key_can_live_on_its_own_mount_and_no_backup_holds_it(settings, key_
 def test_the_default_key_stays_out_of_the_backups(settings):
     assert runner.invoke(app, ["init-key"]).exit_code == 0
     assert runner.invoke(app, ["migrate"]).exit_code == 0
+    assert runner.invoke(app, ["create-user", "alex", "alex@x.com", "Alex", "--password", "pw-one-two-3"]).exit_code == 0  # an install with no account isn't backed up
     assert runner.invoke(app, ["backup"]).exit_code == 0
     key = settings.key_path.read_text().strip()
     copies = [p for p in settings.backups_dir.rglob("*") if p.is_file()]

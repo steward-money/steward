@@ -13,3 +13,5 @@
 .design__frame--phone { width: 100%; max-width: 390px; }
 .design__frame--desktop { width: 220px; }
 .design__acorns { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-4); }
+.design__scenes { display: grid; gap: var(--s-3); grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); }
+.design__scenes > .scene { border-radius: 12px; }

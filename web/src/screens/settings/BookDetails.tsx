@@ -1,7 +1,7 @@
 import { ChevronLeft } from 'lucide-react';
 import { Link as RouterLink } from 'react-router-dom';
 import { useMe, useMembers } from '../../api/hooks';
-import type { InvitedRow, Member } from '../../api/types';
+import type { InvitedRow, JoinRow, Member } from '../../api/types';
 import { bookHref, useBook } from '../../book/BookContext';
 import { useItemTitle } from '../../frame/itemTitle';
 import { Link, Navigate } from '../../book/links';
@@ -12,7 +12,7 @@ import { Skeleton } from '../../ui/Skeleton';
 import { failure } from './shared';
 
 // A manager's list also has the people invited who have not joined; they have no name yet, so they aren't listed.
-const joined = (m: Member | InvitedRow): m is Member => m.user_id !== null;
+const joined = (m: Member | InvitedRow | JoinRow): m is Member => 'user_id' in m && m.user_id !== null;
 
 function Names({ label, names }: { label: string; names: string[] }) {
   return (

@@ -1,4 +1,4 @@
-import { BadgeCheck, BookOpen, Briefcase, ChevronLeft, ChevronRight, Download, Flag, History, Landmark, Library, ListX, MessageCircle, ScrollText, Tags, Upload, UsersRound, type LucideIcon } from 'lucide-react';
+import { BadgeCheck, BookOpen, Briefcase, ChevronLeft, ChevronRight, Download, Flag, History, KeyRound, Landmark, Library, ListX, MonitorUp, MessageCircle, ScrollText, Tags, Upload, UsersRound, type LucideIcon } from 'lucide-react';
 import { Suspense, type ComponentType } from 'react';
 import { lazyScreen } from '../lib/lazyScreen';
 import { useLocation, useParams } from 'react-router-dom';
@@ -9,6 +9,7 @@ import { ToProfile } from '../book/ToProfile';
 import { BACK_TO_SETTINGS, G_FEATURES, G_HOUSEHOLD, G_MONEY, G_RECORDS, SETTINGS_FOR, SETTINGS_VIEWER_EMPTY } from '../lib/copy';
 import { useWide } from '../lib/useWide';
 import { Card } from '../ui/Card';
+import { SetupWindowHelp } from '../ui/SetupWindowHelp';
 import { Skeleton } from '../ui/Skeleton';
 import Banks from './settings/Banks';
 import BookDetails from './settings/BookDetails';
@@ -17,7 +18,9 @@ import CategoryRules from './settings/CategoryRules';
 import Log from './settings/Log';
 import Members from './settings/Members';
 import { InSettingsColumn } from './settings/column';
+import { useWindowMade } from './settings/windowMade';
 import { SECTION_RULES, type Group, type SectionRule } from './settings/sections';
+import SpareKey from './settings/SpareKey';
 import ThisBook from './settings/ThisBook';
 import './Settings.css';
 
@@ -70,12 +73,18 @@ function BusinessSection() {
   return <Suspense fallback={<Card><Skeleton lines={6} /></Card>}><BusinessPage /></Suspense>;
 }
 
+function SetupWindowSection() {
+  return <Card><SetupWindowHelp open /></Card>;
+}
+
 const GROUPS: { key: Group; label: string }[] = [
   { key: 'household', label: G_HOUSEHOLD }, { key: 'money', label: G_MONEY }, { key: 'features', label: G_FEATURES }, { key: 'records', label: G_RECORDS },
 ];
 /** Each section's icon and page; who sees it, its name and its group are settings/sections.ts. */
 const PAGES: Record<string, { icon: LucideIcon; page: ComponentType }> = {
   ready: { icon: BadgeCheck, page: ReadySection },
+  'setup-window': { icon: MonitorUp, page: SetupWindowSection },
+  'spare-key': { icon: KeyRound, page: SpareKey },
   members: { icon: UsersRound, page: Members },
   book: { icon: BookOpen, page: ThisBook },
   books: { icon: Library, page: BooksSection },
@@ -121,10 +130,12 @@ export default function Settings() {
   const wide = useWide();
   const book = useBook();
   const me = useMe();
-  const sections = SECTIONS.filter((s) => s.show(book, me.data));
+  const asks = book !== null && (book.role ?? 'manager') === 'manager' && (book.kind ?? 'household') === 'household' && !book.sample;
+  const made = useWindowMade(asks).data === true;
+  const sections = SECTIONS.filter((s) => s.show(book, me.data, made));
   if (slug && Object.hasOwn(MOVED, slug)) return <Navigate to={`${MOVED[slug]}${search}`} replace />;
   if (slug === 'setup' || slug === 'profile') return <ToProfile />;
-  const chosen = SECTIONS.find((s) => s.slug === slug && (s.show(book, me.data) || s.open?.(book, step)));
+  const chosen = SECTIONS.find((s) => s.slug === slug && (s.show(book, me.data, made) || s.open?.(book, step)));
   if (!chosen && wide && sections.length) return <Navigate to={`/settings/${sections[0].slug}`} replace />;
   const Page = chosen?.page;
   const empty = <p className="muted">{SETTINGS_VIEWER_EMPTY.replace('{book}', book?.name ?? '')}</p>;

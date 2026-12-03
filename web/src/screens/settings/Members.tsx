@@ -1,14 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { KeyRound, Trash2, User, UserPlus } from 'lucide-react';
+import { KeyRound, Link2, RotateCcw, Trash2, User, UserPlus } from 'lucide-react';
 import { Suspense, useEffect, useState, type FormEvent } from 'react';
 import { useLocation } from 'react-router-dom';
 import { api, del, json, patch } from '../../api/client';
 import { useMe, useMembers, useUsers } from '../../api/hooks';
-import type { InvitedRow, Member, Role } from '../../api/types';
+import type { InvitedRow, JoinRow, Member, MemberList, Role } from '../../api/types';
 import { useBook, useCanEdit } from '../../book/BookContext';
 import {
-  BOOK_ADDED, CANCEL, CANCEL_INVITE, CANCEL_INVITE_BODY, CANCEL_INVITE_TITLE, INVITED, INVITE_CANCELLED, INVITE_SOMEONE,
-  KEEP_IT, MAKE_MANAGER, MAKE_VIEWER, MANAGER_ROLE, ME_REMOVED, MEMBER_REMOVED, NEW_PASSWORD, PEOPLE, SIGN_INS, REMOVE, REMOVE_FROM, REMOVE_FROM_BODY, REMOVE_ME, REMOVE_ME_BODY,
+  BOOK_ADDED, CANCEL, CANCEL_INVITE, CANCEL_INVITE_BODY, CANCEL_INVITE_TITLE, INVITED, INVITE_CANCELLED, INVITE_AGAIN, INVITE_SOMEONE, INVITE_WITH_LINK,
+  KEEP_IT, MAKE_MANAGER, MAKE_VIEWER, MANAGER_ROLE, ME_REMOVED, MEMBER_REMOVED, NEW_PASSWORD, NEW_PASSWORD_AGAIN, PEOPLE, SIGN_INS, REMOVE, REMOVE_FROM, REMOVE_FROM_BODY, REMOVE_ME, REMOVE_ME_BODY,
   REMOVE_ME_TITLE, RESET_OTHER_DONE, RESET_OTHER_LEDE, ROLE, ROLE_MANAGER_BODY, ROLE_ME_TITLE, ROLE_ME_VIEWER_BODY, ROLE_TITLE, ROLE_VIEWER_BODY, S_BOOK_MEMBERS, SAVE,
   VIEWER_ROLE, YOUR_PASSWORD, YOUR_PASSWORD_HINT,
 } from '../../lib/copy';
@@ -16,20 +16,27 @@ import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
 import { ConfirmSheet } from '../../ui/ConfirmSheet';
 import { Field } from '../../ui/Field';
+import { NewPassword, newPasswordProblem } from '../../ui/NewPassword';
+import { fieldError } from '../../lib/formErrors';
 import { Notice } from '../../ui/Notice';
 import { Sheet } from '../../ui/Sheet';
 import { Skeleton } from '../../ui/Skeleton';
 import { lazyScreen } from '../../lib/lazyScreen';
 import { BACK_TO_OPENER, useRemoval } from '../../lib/useRemoval';
 import { RemovalLine } from '../../ui/RemovalLine';
+import { OpenLink } from './OpenLink';
+import { usePhoneAddress } from './phone';
 import { failure } from './shared';
 import './members.css';
 
 // The invite sheet (and its email-off view, D9) is a lazy chunk; Book members preloads it when it opens.
 const InviteSheet = lazyScreen(() => import('./InviteSheet'));
+const JoinSheet = lazyScreen(() => import('./JoinSheet'));
 
 const roleWord = (r: Role) => (r === 'manager' ? MANAGER_ROLE : VIEWER_ROLE);
-const isInvited = (m: Member | InvitedRow): m is InvitedRow => m.user_id === null;
+type Row = MemberList['members'][number];
+const isLink = (m: Row): m is JoinRow => 'join_id' in m;
+const isInvited = (m: Row): m is InvitedRow => 'user_id' in m && m.user_id === null;
 
 /** The confirmation for a role change: the title names the person (or "yourself") and the book; the body says what the role can do. */
 function roleAsk(m: Member, role: Role, book: string, me: boolean): { title: string; body: string } {
@@ -43,18 +50,24 @@ function roleAsk(m: Member, role: Role, book: string, me: boolean): { title: str
 function ResetSheet({ person, onClose, onDone }: { person: { id: number; display_name: string }; onClose: () => void; onDone: () => void }) {
   const [current, setCurrent] = useState('');
   const [password, setPassword] = useState('');
+  const [again, setAgain] = useState('');
+  const [fieldMsg, setFieldMsg] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   async function save(e: FormEvent) {
     e.preventDefault();
+    if (newPasswordProblem(password, again)) return;
     setBusy(true);
     setError('');
+    setFieldMsg(undefined);
     try {
       await api(`/api/users/${person.id}/reset-password`, json({ current_password: current, password }));
       onDone();
     } catch (err) {
-      setError(failure(err));
+      const msg = fieldError(err, 'password');
+      if (msg) setFieldMsg(msg);
+      else setError(failure(err));
       setBusy(false);
     }
   }
@@ -63,14 +76,13 @@ function ResetSheet({ person, onClose, onDone }: { person: { id: number; display
     <Sheet open onClose={onClose} title={`Reset ${person.display_name}'s password`}>
       <form className="device-form" onSubmit={save}>
         <p>{RESET_OTHER_LEDE.replace('{name}', person.display_name)}</p>
-        <Field label={NEW_PASSWORD}>
-          <input type="password" value={password} autoComplete="new-password" onChange={(e) => setPassword(e.target.value)} />
-        </Field>
+        <NewPassword value={password} again={again} error={fieldMsg} label={NEW_PASSWORD} againLabel={NEW_PASSWORD_AGAIN}
+          onChange={(v) => { setPassword(v); setFieldMsg(undefined); }} onAgainChange={setAgain} />
         <Field label={YOUR_PASSWORD} hint={YOUR_PASSWORD_HINT}>
           <input type="password" value={current} autoComplete="current-password" onChange={(e) => setCurrent(e.target.value)} />
         </Field>
         {error && <Notice tone="error">{error}</Notice>}
-        <Button type="submit" busy={busy} disabled={!password || !current}>{SAVE}</Button>
+        <Button type="submit" busy={busy} disabled={!password || !again || !current}>{SAVE}</Button>
       </form>
     </Sheet>
   );
@@ -120,6 +132,10 @@ export default function Members() {
   const removal = useRemoval();
   const [error, setError] = useState('');
   const [inviting, setInviting] = useState(false);
+  // The invite sheet by a link: new (or a new link for someone already invited), or again for a member (a lost phone).
+  const [linking, setLinking] = useState<{ name: string; role: Role } | 'new' | { again: { userId: number; name: string } } | null>(null);
+  // Phone access gives the address an invite link points at; without it there is nothing to invite by a link.
+  const address = usePhoneAddress(canEdit);
   const [removing, setRemoving] = useState<Member | null>(null);
   // A role change waits for a second click; the select itself stays on the saved role until then.
   const [rerole, setRerole] = useState<{ m: Member; role: Role } | null>(null);
@@ -128,7 +144,7 @@ export default function Members() {
   const refresh = () => Promise.all(['members', 'me', 'users'].map((k) => qc.invalidateQueries({ queryKey: [k] })));
   const base = `/api/books/${encodeURIComponent(slug)}/members`;
   const isMe = (m: Member) => m.user_id === me.data?.user.id;
-  useEffect(() => { if (canEdit) void InviteSheet.preload(); }, [canEdit]);   // ready before Invite someone is pressed
+  useEffect(() => { if (canEdit) { void InviteSheet.preload(); void JoinSheet.preload(); } }, [canEdit]);   // ready before Invite someone is pressed
 
   async function changeRole(m: Member, role: Role) {
     setError('');
@@ -176,13 +192,22 @@ export default function Members() {
         <RemovalLine removal={removal} />
         <div className="section-head">
           <h3 className="subhead" ref={removal.anchor} tabIndex={-1}>{PEOPLE}</h3>
-          {canEdit && <Button icon={UserPlus} onClick={() => { setLine(''); removal.clear(); setInviting(true); }}>{INVITE_SOMEONE}</Button>}
+          {canEdit && (
+            <div className="member-actions">
+              {address && <Button variant="quiet" icon={Link2} onClick={() => { setLine(''); removal.clear(); setLinking('new'); }}>{INVITE_WITH_LINK}</Button>}
+              <Button icon={UserPlus} onClick={() => { setLine(''); removal.clear(); setInviting(true); }}>{INVITE_SOMEONE}</Button>
+            </div>
+          )}
         </div>
         {error && <Notice tone="error">{error}</Notice>}
         <Card className="lines">
           {members.isPending && <div className="line"><Skeleton lines={1} /></div>}
           {members.isError && <div className="line"><Notice tone="error">{members.error.message}</Notice></div>}
-          {members.data?.members.map((m) => isInvited(m) ? (
+          {members.data?.members.map((m) => isLink(m) ? (
+            <OpenLink key={`link-${m.join_id}`} slug={slug} row={m} canEdit={canEdit && !!address}
+              say={removal.removedHere} fail={setError}
+              onNew={(r) => { setLine(''); removal.clear(); setLinking({ name: r.display_name, role: r.role }); }} />
+          ) : isInvited(m) ? (
             <div className="line" key={`invite-${m.invite_id}`}>
               <div className="line__main"><span>{m.email}</span><span className="small muted">{INVITED}</span></div>
               {canEdit && (
@@ -201,6 +226,10 @@ export default function Members() {
                     <option value="manager">{MANAGER_ROLE}</option>
                     <option value="viewer">{VIEWER_ROLE}</option>
                   </select>
+                  {address && m.can_invite_again && (
+                    <Button variant="quiet" icon={RotateCcw} aria-label={`${INVITE_AGAIN}, ${m.display_name}`}
+                      onClick={() => { setLine(''); removal.clear(); setLinking({ again: { userId: m.user_id, name: m.display_name } }); }}>{INVITE_AGAIN}</Button>
+                  )}
                   <Button variant="danger" icon={Trash2} aria-label={`${REMOVE} ${m.display_name}`} onClick={() => setRemoving(m)}>{REMOVE}</Button>
                 </div>
               ) : <span className="small muted">{roleWord(m.role)}</span>}
@@ -210,6 +239,13 @@ export default function Members() {
         <People />
       </section>
       {inviting && <Suspense fallback={null}><InviteSheet slug={slug} onClose={() => setInviting(false)} onDone={(l) => { setLine(l); setInviting(false); void refresh(); }} /></Suspense>}
+      {linking && address && (
+        <Suspense fallback={null}>
+          <JoinSheet slug={slug} address={address} again={typeof linking === 'object' && 'again' in linking ? linking.again : undefined}
+            start={typeof linking === 'object' && 'name' in linking ? linking : undefined} onClose={() => setLinking(null)}
+            onDone={(l) => { setLine(l); setLinking(null); void refresh(); }} />
+        </Suspense>
+      )}
       {removing && book && (isMe(removing) ? (
         // Removing yourself names the book on the title and on the button itself, so the second click can't be mistaken.
         <ConfirmSheet open onClose={() => setRemoving(null)} title={REMOVE_ME_TITLE.replace('{book}', book.name)}

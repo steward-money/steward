@@ -12,6 +12,7 @@ __pycache__/
 !.env.example
 web/node_modules/
 web/dist/
+web/dist-manager/
 web/test-results/
 web/playwright-report/
 web/e2e/.data/
@@ -31,3 +32,9 @@ history.key
 .superpowers/
 # Playwright MCP's screenshots and logs, which can show real data
 .playwright-mcp/
+
+# The install 0.1.2 made, for tests/test_upgrade_from_0_1_2.py: made-up books under a test-only key the test writes
+!tests/fixtures/upgrade_0_1_2/data/
+!tests/fixtures/upgrade_0_1_2/data/*.db
+# The book the x86_64 build made, for tests/test_cipher.py: one made-up sentence under a test-only key
+!tests/fixtures/cipher/book-amd64.db

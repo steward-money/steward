@@ -3,6 +3,8 @@ import { Fingerprint } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, ApiError, json } from '../api/client';
+import { usePasskeysHere } from '../auth/here';
+import { PasskeyOffer, shouldOffer } from '../auth/PasskeyOffer';
 import { offerPasskeysInAutofill, signInWithPasskey, supported } from '../auth/passkeys';
 import { deviceLabel } from '../lib/device';
 import { FORGOT, OR, PASSKEY_STILL_WORKS, PASSWORD, PAUSED_SIGN_IN, SIGN_IN, SIGN_IN_PASSKEY, USERNAME } from '../lib/copy';
@@ -31,6 +33,11 @@ export default function Login() {
   const [misses, setMisses] = useState({ name: '', count: 0 });
   const paused = misses.count >= LOCK_AFTER && misses.name === nameKey(username);
   const device = deviceLabel(navigator.userAgent);
+  // Project 5: passkeys bind to Steward's address, so this page offers them only when it is open there (the PC at
+  // localhost, once the address is the phone's, signs in with its password). Until the answer comes, neither shows.
+  const passkeysHere = usePasskeysHere();
+  const [offer, setOffer] = useState(false);
+  const can = supported() && passkeysHere.data?.here === true;
 
   function signedIn() {
     queryClient.removeQueries({ queryKey: ['me'] }); // the next screen asks again, so it never sees the old 401
@@ -46,7 +53,7 @@ export default function Login() {
   const lastStart = useRef(-Infinity);
   const open = useRef(false);
   function offerAutofill() {
-    if (!supported() || !open.current) return;
+    if (!can || !open.current) return;
     autofill.current?.abort();
     const stop = new AbortController();
     autofill.current = stop;
@@ -63,9 +70,9 @@ export default function Login() {
   offerRef.current = offerAutofill;
   useEffect(() => {
     open.current = true;
-    offerRef.current();
     return () => { open.current = false; autofill.current?.abort(); };
   }, []);
+  useEffect(() => { if (can) offerRef.current(); }, [can]);
 
   async function withPasskey() {
     autofill.current?.abort();
@@ -89,6 +96,8 @@ export default function Login() {
     setPasswordError('');
     try {
       await api('/api/auth/login', json({ username, password, device_label: device }));
+      // A password sign-in at Steward's own address may lead to the passkey offer; the password stays in state for it.
+      if (await shouldOffer(passkeysHere.data?.here === true)) { setBusy(null); setOffer(true); return; }
       signedIn();
     } catch (err) {
       setPasswordError(err instanceof ApiError ? err.message : "That didn't finish. Try again.");
@@ -101,9 +110,17 @@ export default function Login() {
     }
   }
 
+  if (offer) {
+    return (
+      <AuthPanel>
+        <PasskeyOffer password={password} onDone={() => { setPassword(''); signedIn(); }} />
+      </AuthPanel>
+    );
+  }
+
   return (
     <AuthPanel>
-      {supported() && (
+      {can && (
         <>
           <div className="login__passkey">
             <Button className="btn--block" icon={Fingerprint} busy={busy === 'passkey' || busy === 'autofill'} onClick={withPasskey}>{SIGN_IN_PASSKEY}</Button>
@@ -114,14 +131,14 @@ export default function Login() {
       )}
       <form onSubmit={withPassword}>
         <Field label={USERNAME}>
-          <input autoComplete="username webauthn" autoCapitalize="none" spellCheck={false} required value={username}
+          <input autoComplete={can ? 'username webauthn' : 'username'} autoCapitalize="none" spellCheck={false} required value={username}
             onChange={(e) => setUsername(e.target.value)} />
         </Field>
         <Field label={PASSWORD} error={passwordError} notice>
           <input type="password" autoComplete="current-password" value={password}
             onChange={(e) => setPassword(e.target.value)} />
         </Field>
-        {paused && <Notice>{supported() ? `${PAUSED_SIGN_IN} ${PASSKEY_STILL_WORKS}` : PAUSED_SIGN_IN}</Notice>}
+        {paused && <Notice>{can ? `${PAUSED_SIGN_IN} ${PASSKEY_STILL_WORKS}` : PAUSED_SIGN_IN}</Notice>}
         <Button type="submit" variant="quiet" className="btn--block" busy={busy === 'password'} disabled={busy === 'autofill'}>{SIGN_IN}</Button>
         <Link className="login__forgot" to="/forgot">{FORGOT}</Link>
       </form>

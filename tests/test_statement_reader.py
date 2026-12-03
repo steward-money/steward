@@ -5,12 +5,15 @@ import json
 import tempfile
 from pathlib import Path
 
+import pytest
 from sqlalchemy import select
 
 from steward.db.models import StatementStage
 from steward.services.statements.reader import SCAN_MARK, Busy, StatementReader
 from tests.factories import login, make_account, make_person
 from tests.statement_files import pdf
+from steward.services.statements.client import NullStatementClient
+from tests.statement_files import pages
 from tests.statement_helpers import StandIn, answering, remember, scanned_pdf, upload
 
 
@@ -23,6 +26,7 @@ def _stage(db, sid):
     return db.get(StatementStage, sid)
 
 
+@pytest.mark.confined_child
 def test_a_learned_layout_reads_on_the_nas_alone(app, client, db, ddb, ours):
     _jr(ddb, ours)
     login(client, "jr")
@@ -35,6 +39,7 @@ def test_a_learned_layout_reads_on_the_nas_alone(app, client, db, ddb, ours):
     assert stand_in.calls == [] and not app.state.statements.has(ours.id, sid)       # bytes dropped once read
 
 
+@pytest.mark.confined_child
 def test_a_new_layout_waits_for_looks_right_even_when_it_adds_up(app, client, db, ddb, ours):
     _jr(ddb, ours)
     login(client, "jr")
@@ -48,6 +53,7 @@ def test_a_new_layout_waits_for_looks_right_even_when_it_adds_up(app, client, db
     assert json.loads(s.proposal) == pdf("chase_card")[1].layout
 
 
+@pytest.mark.confined_child
 def test_extraction_goes_before_a_new_layout(app, client, db, ddb, ours):
     _jr(ddb, ours)
     login(client, "jr")
@@ -59,6 +65,7 @@ def test_extraction_goes_before_a_new_layout(app, client, db, ddb, ours):
     assert _stage(db, second).lines is not None and _stage(db, first).state == "queued"
 
 
+@pytest.mark.confined_child
 def test_gateway_away_leaves_new_layouts_waiting_while_learned_ones_finish(app, client, db, ddb, ours):
     _jr(ddb, ours)
     login(client, "jr")
@@ -87,6 +94,23 @@ def test_the_gateway_state_for_the_list(app, client, ddb, ours):
     assert client.get("/api/b/ours/import/statements").json()["gateway"] == "waiting"
 
 
+def test_a_gateway_that_cant_open_pdfs_is_not_called_old(app):
+    """Review Focus 4: a gateway on an arm64 computer answers but can't open PDFs. Its health says so, and the list says
+    that, not that it needs an update. A health without the key, from an older gateway, reads as before."""
+    reader = app.state.statements
+    reader.client, reader.place = StandIn(), "gateway"
+    reader.peek = lambda: {"statement_features": ["layout"], "opens_pdfs": False}
+    assert reader.remote_state() == "no_pdf"
+    reader.peek = lambda: {"statement_features": ["layout"]}                    # an older gateway, as before
+    assert reader.remote_state() == "old"
+    reader.peek = lambda: {"statement_features": ["layout", "extract", "render"], "opens_pdfs": True}
+    assert reader.remote_state() == "answering"
+    reader.place = "local"                                                       # Steward opens its own PDFs
+    reader.peek = lambda: {"statement_features": ["layout"], "opens_pdfs": False}
+    assert reader.remote_state() == "answering"
+
+
+@pytest.mark.confined_child
 def test_a_read_file_waiting_for_a_model_the_gateway_lacks_says_so(app, client, db, ddb, ours):
     """Install gate INS-12: paired, answering, but no layout model pulled: the new layout waits, and its line says it
     needs a model, not the gateway. Away, unpaired or with the model, it doesn't."""
@@ -117,6 +141,7 @@ def test_a_file_not_yet_read_never_says_it_needs_a_model(app, client, ddb, ours)
     assert client.get("/api/b/ours/import/statements").json()["statements"][0]["needs_model"] is False      # queued
 
 
+@pytest.mark.confined_child
 def test_a_failure_is_retried_once_then_says_so(app, client, db, ddb, ours):
     _jr(ddb, ours)
     login(client, "jr")
@@ -130,6 +155,7 @@ def test_a_failure_is_retried_once_then_says_so(app, client, db, ddb, ours):
     assert (s.state, s.error, s.tries) == ("queued", None, 0) and s.proposal.startswith(SCAN_MARK) and len(stand_in.calls) == 2
 
 
+@pytest.mark.confined_child
 def test_a_file_behind_a_new_layout_waits_for_its_check(app, client, db, ddb, ours):
     _jr(ddb, ours)
     login(client, "jr")
@@ -143,6 +169,7 @@ def test_a_file_behind_a_new_layout_waits_for_its_check(app, client, db, ddb, ou
     assert (_stage(db, a).state, _stage(db, b).state, len(stand_in.calls)) == ("layout", "queued", 1)
 
 
+@pytest.mark.confined_child
 def test_a_drifted_learned_layout_asks_once_and_with_gateway_away_goes_to_row_review(app, client, db, ddb, ours):
     _jr(ddb, ours)
     login(client, "jr")
@@ -160,6 +187,7 @@ def test_a_drifted_learned_layout_asks_once_and_with_gateway_away_goes_to_row_re
     assert _stage(db, away).state == "off" and _stage(db, away).gap_cents != 0
 
 
+@pytest.mark.confined_child
 def test_a_drifted_layout_the_model_cannot_fix_keeps_its_stored_reading_for_row_review(app, client, db, ddb, ours):
     _jr(ddb, ours)
     login(client, "jr")
@@ -172,6 +200,7 @@ def test_a_drifted_layout_the_model_cannot_fix_keeps_its_stored_reading_for_row_
     assert (s.state, s.error, s.layout_id is not None) == ("off", None, True) and s.gap_cents != 0
 
 
+@pytest.mark.confined_child
 def test_a_combined_statement_becomes_a_line_per_account(app, client, db, ddb, ours):
     _jr(ddb, ours)
     login(client, "jr")
@@ -190,6 +219,7 @@ def _parts(db):
             for x in db.scalars(select(StatementStage).order_by(StatementStage.part, StatementStage.id))]
 
 
+@pytest.mark.confined_child
 def test_a_remembered_combined_statement_that_does_not_add_up_keeps_one_line_per_account(app, client, db, ddb, ours):
     _jr(ddb, ours)
     login(client, "jr")
@@ -202,6 +232,7 @@ def test_a_remembered_combined_statement_that_does_not_add_up_keeps_one_line_per
     assert len(stand_in.calls) == 1                     # the part-0 job asked once and wrote both parts
 
 
+@pytest.mark.confined_child
 def test_a_drifted_combined_statement_with_gateway_away_keeps_one_line_per_account(app, client, db, ddb, ours):
     _jr(ddb, ours)
     login(client, "jr")
@@ -215,6 +246,7 @@ def test_a_drifted_combined_statement_with_gateway_away_keeps_one_line_per_accou
     assert stand_in.calls == []
 
 
+@pytest.mark.confined_child
 def test_scans_wait_for_the_vision_model_and_a_card_answered_as_an_investment_is_no_answer(app, client, db, ddb, ours):
     _jr(ddb, ours)
     login(client, "jr")
@@ -227,6 +259,7 @@ def test_scans_wait_for_the_vision_model_and_a_card_answered_as_an_investment_is
     assert (_stage(db, card).state, _stage(db, card).error) == ("waiting", None)      # fails validation twice (P17)
 
 
+@pytest.mark.confined_child
 def test_a_bad_file_fails_only_its_own_line(app, client, db, ddb, ours):
     _jr(ddb, ours)
     login(client, "jr")
@@ -241,6 +274,7 @@ def test_a_bad_file_fails_only_its_own_line(app, client, db, ddb, ours):
     assert line["error_text"] == "This PDF has a password. Save a copy without one and try again."
 
 
+@pytest.mark.confined_child
 def test_startup_requeues_reading_text_and_marks_unread_files(app, client, db, ddb, ours, settings, books):
     from fastapi.testclient import TestClient
 
@@ -321,3 +355,61 @@ def test_upload_and_read_write_nothing_to_disk(app, client, db, ddb, ours, setti
     while app.state.statements.run_once():
         pass
     assert listing() == before
+
+
+def test_reads_pdfs_by_gateway_state(app):
+    """A PDF can be read here, or by a paired gateway that answers or is only away; not by one that can't open PDFs, one
+    too old to extract, or none paired."""
+    reader = app.state.statements
+    reader.client, reader.place = StandIn(), "gateway"
+    reader.peek = lambda: {"statement_features": ["layout"], "opens_pdfs": False}
+    assert (reader.remote_state(), reader.reads_pdfs()) == ("no_pdf", False)
+    reader.peek = lambda: {"statement_features": ["layout"]}
+    assert (reader.remote_state(), reader.reads_pdfs()) == ("old", False)
+    reader.peek = lambda: None
+    assert (reader.remote_state(), reader.reads_pdfs()) == ("waiting", True)
+    reader.peek = lambda: {"statement_features": ["layout", "extract", "render"], "opens_pdfs": True}
+    assert (reader.remote_state(), reader.reads_pdfs()) == ("answering", True)
+    reader.client = NullStatementClient()
+    assert (reader.remote_state(), reader.reads_pdfs()) == ("unpaired", False)
+
+
+@pytest.mark.parametrize("platform, machine, reads", [("linux", "x86_64", True), ("linux", "aarch64", True),
+                                                      ("linux", "i686", False), ("linux", "armv8l", False),
+                                                      ("darwin", "x86_64", False), ("darwin", "arm64", False)])
+def test_reads_pdfs_here_only_where_the_sandbox_runs(app, monkeypatch, platform, machine, reads):
+    """A forced statement_reading=local on a machine that can't confine: the child refuses every PDF, so the money step
+    mustn't offer them. The answer is confine's own machine check, whatever gateway is or isn't paired."""
+    from steward_pdf import confine
+    monkeypatch.setattr(confine.sys, "platform", platform)
+    monkeypatch.setattr(confine, "_machine", lambda: machine)
+    reader = app.state.statements
+    monkeypatch.setattr(reader, "client", StandIn())
+    monkeypatch.setattr(reader, "peek", lambda: {"statement_features": ["layout", "extract", "render"],
+                                                 "opens_pdfs": True})
+    assert reader.place == "local" and reader.reads_pdfs() is reads
+    monkeypatch.setattr(reader, "client", NullStatementClient())
+    assert reader.reads_pdfs() is reads
+
+
+def test_the_job_helpers_answer_the_job_not_the_gateway(app, client, db, ddb, ours):
+    """With PDFs set to open on the gateway and none paired, a layout that matches a remembered one is still learned,
+    and a file of a layout waiting for its check still waits behind it: both say True, whatever the gateway is."""
+    _jr(ddb, ours)
+    login(client, "jr")
+    remember(db, "boa_checking")
+    sid = upload(client, "boa.pdf", pdf("boa_checking")[0]).json()["statement"]["id"]
+    reader = app.state.statements
+    reader.client, reader.place = NullStatementClient(), "gateway"
+    assert reader.remote_state() == "unpaired" and reader.reads_pdfs() is False
+    with reader._write(ours) as wdb:
+        s = wdb.get(StatementStage, sid)
+        assert reader._waits_for_check(wdb, s, pages("boa_checking")) is False
+        assert reader._learned(wdb, s, pages("boa_checking"), False) is True
+        s.state, s.proposal, s.lines = "layout", json.dumps(pdf("boa_checking")[1].layout), json.dumps(pages("boa_checking"))
+        wdb.flush()
+        mine = StatementStage(**{c.name: getattr(s, c.name) for c in StatementStage.__table__.columns if c.name != "id"})
+        wdb.add(mine)
+        wdb.flush()
+        assert reader._waits_for_check(wdb, mine, pages("boa_checking")) is True
+        wdb.rollback()

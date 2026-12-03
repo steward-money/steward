@@ -3,6 +3,7 @@ key. The gateway refuses a file anyone else can read. Nothing here logs a value.
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 from steward_gateway.config import GatewayConfig
@@ -36,6 +37,63 @@ def read_env_file(path: Path) -> dict[str, str]:
 
 def api_key(cfg: GatewayConfig) -> str | None:
     return read_env_file(cfg.env_path).get("ANTHROPIC_API_KEY") or None
+
+
+KEY_SHAPE = re.compile(r"[A-Za-z0-9_-]{20,512}")
+
+
+class BadKey(ValueError):
+    """What was pasted doesn't look like an API key. The message never holds what was pasted."""
+
+
+def clean_key(raw: str) -> str:
+    """A pasted key: trim whitespace, a leading ANTHROPIC_API_KEY=, then one pair of matching quotes."""
+    key = raw.strip()
+    if key.startswith("ANTHROPIC_API_KEY="):
+        key = key[len("ANTHROPIC_API_KEY="):].strip()
+    if len(key) >= 2 and key[0] == key[-1] and key[0] in "'\"":
+        key = key[1:-1]
+    if not KEY_SHAPE.fullmatch(key):
+        raise BadKey("That doesn't look like an API key: it should be letters, digits, - and _, 20 to 512 "
+                     "characters, with no spaces. Nothing was saved.")
+    return key
+
+
+def set_api_key(cfg: GatewayConfig, key: str) -> None:
+    """Put the key in gateway.env, keeping every other line, with mode 600."""
+    lines: list[str] = []
+    if cfg.env_path.exists():
+        _check_private(cfg.env_path)
+        lines = cfg.env_path.read_text().splitlines()
+    new = f"ANTHROPIC_API_KEY={key}"
+    out: list[str] = []
+    placed = False
+    for line in lines:
+        if "=" in line and not line.strip().startswith("#") and line.split("=", 1)[0].strip() == "ANTHROPIC_API_KEY":
+            if not placed:      # read_env_file lets the last one win, so the others go
+                out.append(new)
+                placed = True
+            continue
+        out.append(line)
+    if not placed:
+        out.append(new)
+    lines = out
+    write_private(cfg.env_path, "\n".join(lines) + "\n")
+
+
+def remove_api_key(cfg: GatewayConfig) -> bool:
+    """Drop every ANTHROPIC_API_KEY line from gateway.env, keeping the rest, mode 600. True when one was there."""
+    if not cfg.env_path.exists():
+        return False
+    _check_private(cfg.env_path)
+    lines = cfg.env_path.read_text().splitlines()
+    kept = [line for line in lines
+            if not ("=" in line and not line.strip().startswith("#")
+                    and line.split("=", 1)[0].strip() == "ANTHROPIC_API_KEY")]
+    if len(kept) == len(lines):
+        return False
+    write_private(cfg.env_path, "".join(line + "\n" for line in kept))
+    return True
 
 
 def write_private(path: Path, text: str) -> None:

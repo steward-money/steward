@@ -123,9 +123,7 @@ def test_an_empty_book_has_nothing_to_go_on(oct25, signed_in, db):
 
 
 def plan_sign(client) -> dict | None:
-    """The plan sign without the instant it carries for one release (see the test below)."""
-    sign = home(client)["signs"]["plan"]
-    return None if sign is None else {k: v for k, v in sign.items() if k != "saved_at"}
+    return home(client)["signs"]["plan"]
 
 
 def test_the_plan_sign_reads_the_saved_plan_with_its_date_and_when_it_still_says_so(oct25, signed_in, db, ddb):
@@ -151,24 +149,19 @@ def test_the_plan_sign_reads_the_saved_plan_with_its_date_and_when_it_still_says
     assert plan_sign(signed_in) == {"age": None, "still": False, "saved_day": "2026-10-25"}  # Not by 70
 
 
-def test_the_plan_signs_saved_at_is_sent_for_one_release_only(oct25, signed_in, db):
-    """#52 review: 0.1.2's Home sends saved_day, and a tab still running 0.1.1's bundle reads saved_at until it reloads.
-    The sign and the headline's plan clause keep saved_at for 0.1.2 only; this fails from 0.1.3 on until it goes."""
-    from steward import __version__
+def test_the_plan_sign_and_clause_carry_the_saved_day_and_no_instant(oct25, signed_in, db):
+    """#52 review: 0.1.2's Home also sent saved_at, for a tab still running 0.1.1's bundle, for that one release. From
+    0.2.0 the sign and the headline's plan clause carry the household's day only."""
     household(db)
-    saved = OCT_25 - timedelta(days=3)
-    db.add(Plan(saved_at=saved, saved_by=1, levers=LEVERS, engine_version=ENGINE_VERSION, comfortable_age=61,
-                likely_age=59))
+    db.add(Plan(saved_at=OCT_25 - timedelta(days=3), saved_by=1, levers=LEVERS, engine_version=ENGINE_VERSION,
+                comfortable_age=61, likely_age=59))
     db.commit()
     h = home(signed_in)
     clauses = [c for c in h["verdict"]["clauses"] if c["kind"] == "plan"]
     assert len(clauses) == 1, h["verdict"]
-    version = tuple(int(n) for n in re.match(r"(\d+)\.(\d+)\.(\d+)", __version__).groups())
-    if version >= (0, 1, 3):
-        assert "saved_at" not in h["signs"]["plan"] and "saved_at" not in clauses[0], \
-            "remove the plan's saved_at from services/home.py (OLD_SAVED_AT)"
-    else:
-        assert h["signs"]["plan"]["saved_at"] == clauses[0]["saved_at"] == saved.isoformat()
+    assert set(h["signs"]["plan"]) == {"age", "still", "saved_day"}
+    assert set(clauses[0]) == {"kind", "age", "still", "saved_day"}
+    assert h["signs"]["plan"]["saved_day"] == clauses[0]["saved_day"] == "2026-10-22"
 
 
 def test_home_never_works_out_the_plan(oct25, signed_in, db, monkeypatch):

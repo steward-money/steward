@@ -26,6 +26,14 @@ describe('Settings → Watching', () => {
     expect(screen.getByRole('switch', { name: 'Urgent emails for Robin' })).toBeDisabled();
     expect(screen.getByRole('switch', { name: 'Daily summary for Tess' })).toHaveAttribute('aria-checked', 'false');
   });
+  it('a person with no email shows one plain line instead of their switches', async () => {
+    stubFetch({ '/api/watching': { ...SETTINGS, people: SETTINGS.people.map((p) => (p.name === 'Tess' ? { ...p, has_email: false } : p)) } });
+    mount();
+    expect(await screen.findByText('No email address yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: 'Urgent emails for Tess' })).toBeNull();
+    expect(screen.queryByRole('switch', { name: 'Daily summary for Tess' })).toBeNull();
+    expect(screen.getByRole('switch', { name: 'Urgent emails for Robin' })).toBeInTheDocument();
+  });
   it('saves the cash alert floor', async () => {
     const fetchMock = stubFetch({
       '/api/watching': SETTINGS,

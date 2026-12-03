@@ -136,6 +136,25 @@ def test_the_welcome_state_says_what_to_play_and_where_to_resume(client, books, 
     assert client.get("/api/b/ours/welcome").json()["kind"] == "first_run"        # Help's replay still knows
 
 
+def test_the_welcome_says_whether_pdf_statements_can_be_read(client, books, ddb, ours, monkeypatch):
+    from steward_pdf import confine
+    make_person(ddb, "jr", [(ours.id, "manager")])
+    login(client, "jr")
+    reader = client.app.state.statements
+    monkeypatch.setattr(confine.sys, "platform", "linux")
+    monkeypatch.setattr(confine, "_machine", lambda: "armv7l")      # here, on a machine the sandbox doesn't run on
+    assert reader.place == "local" and client.get("/api/b/ours/welcome").json()["pdf"] == {"reads": False}
+    for machine in ("x86_64", "aarch64"):                           # the money step names PDF on arm64 as on x86_64
+        monkeypatch.setattr(confine, "_machine", lambda machine=machine: machine)
+        assert client.get("/api/b/ours/welcome").json()["pdf"] == {"reads": True}
+    reader.place = "gateway"                                        # not here, and no gateway paired
+    try:
+        assert reader.remote_state() == "unpaired"
+        assert client.get("/api/b/ours/welcome").json()["pdf"] == {"reads": False}
+    finally:
+        reader.place = "local"
+
+
 def test_a_partner_hears_who_invited_them_and_the_parent_book_wording(client, books, ddb, ours):
     jr = make_person(ddb, "jr", [(ours.id, "manager")])
     mom = create_book(books, ddb, name="Mom", kind="parent", owner_labels=["Margaret"], by=jr.id)
@@ -223,3 +242,27 @@ def test_with_email_off_adding_someone_from_another_managed_book_is_not_an_unsen
     assert body["invited"] is False and "send_yourself" not in body and "mail_off" not in body, body
     ddb.expire_all()
     assert _m(ddb, kit.id, mom.id) is not None and app.state.mailer.sent == []
+
+
+@pytest.fixture
+def tailnet_name(monkeypatch):
+    monkeypatch.setenv("STEWARD_ALLOWED_HOSTS", "steward.tail1234.ts.net")
+
+
+@pytest.mark.usefixtures("tailnet_name")
+def test_the_welcome_says_whether_the_key_can_be_saved_here(app, books, ddb, ours):
+    make_person(ddb, "jr", [(ours.id, "manager")])
+    make_person(ddb, "vee", [(ours.id, "viewer")])
+
+    def state(host: str, who: str) -> dict:
+        with TestClient(app, base_url=f"http://{host}") as c:
+            login(c, who)
+            kept = dict(c.cookies.items())
+            c.cookies.clear()
+            for name, value in kept.items():
+                c.cookies.set(name, value)     # a browser on localhost sends the Secure cookie back over http
+            return c.get("/api/b/ours/welcome").json()["spare_key"]
+
+    assert state("localhost", "jr") == {"can_save": True, "shown_at": None}
+    assert state("steward.tail1234.ts.net", "jr")["can_save"] is False
+    assert state("localhost", "vee")["can_save"] is False

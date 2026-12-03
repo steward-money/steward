@@ -3,7 +3,7 @@ import pytest
 
 from tests.public_docs import ROOT, headings, section
 
-GUIDES = ("access", "email", "backups", "bank-data", "encryption-key", "upgrade", "move")
+GUIDES = ("access", "email", "backups", "bank-data", "encryption-key", "upgrade", "move", "setup-window", "remove")
 
 
 def guide(name: str):
@@ -24,7 +24,12 @@ def test_the_address_comes_before_any_passkey():
 
 def test_access_has_the_headings_the_code_points_at():
     names = {text for _n, level, text in headings(guide("access")) if level == 2}
-    assert {"Tailscale", "Your own domain", "LAN only", "On this machine only", "Passkeys and the address"} <= names
+    assert {"Tailscale", "Your own domain", "LAN only, for installs already using it", "On this machine only", "Passkeys and the address"} <= names
+
+
+def test_lan_keeps_its_anchor():
+    lines = guide("access").read_text().splitlines()
+    assert lines[lines.index("## LAN only, for installs already using it") - 1] == '<a id="lan-only"></a>'
 
 
 def test_upgrading_backs_up_before_it_pulls():

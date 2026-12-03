@@ -4,6 +4,16 @@
 // appears while it is pending, at once or when the server answers, takes focus. Field asks for it when its error
 // appears; a form that marks its own fields aria-invalid (Export, Targets) is caught by the check after the submit.
 
+import { ApiError } from './apiErrors';
+
+/** The server's error text when it names `field` (`{"error", "field"}` in the ApiError body), else undefined: an error
+ *  about one field goes on that field; anything else stays a form-level message. */
+export function fieldError(err: unknown, field: string): string | undefined {
+  if (!(err instanceof ApiError)) return undefined;
+  const body = err.body as { error?: unknown; field?: unknown } | null;
+  return body?.field === field && typeof body.error === 'string' ? body.error : undefined;
+}
+
 /** Forms submitted since the person last typed in them. */
 const pending = new WeakSet<HTMLFormElement>();
 let watching = false;

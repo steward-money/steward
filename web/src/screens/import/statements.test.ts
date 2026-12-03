@@ -20,6 +20,8 @@ describe('statement lines, word for word', () => {
     // INS-12: paired, but the gateway has no local model for it: say so, not "Pair it" or "Waiting for the gateway"
     expect(statementTag(at({ state: 'waiting', needs_model: true }), 'waiting')).toBe('Reading this needs a local model on the gateway.');
     expect(statementTag(at({ state: 'waiting', needs_model: true }), 'answering')).toBe('Reading this needs a local model on the gateway.');
+    // spec C13: a gateway whose kernel can't confine the reader answers but can't open PDFs, so the file waits in Steward
+    expect(statementTag(at({ state: 'waiting' }), 'no_pdf')).toBe("The gateway can't open PDFs on its computer yet, so this one waits here.");
     expect(statementTag(at({ state: 'layout' }), 'answering')).toBe('Check the layout · 1 look');
     expect(statementTag(at({ state: 'off', gap_cents: 1240 }), 'answering')).toBe('Off by $12.40 · Check rows');
     expect(statementTag(at({ state: 'off', gap_cents: -1240, anyway: true }), 'answering')).toBe('Off by $12.40 · importing anyway');

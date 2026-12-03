@@ -2,22 +2,25 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Fingerprint, LogOut, Monitor, Plus, Smartphone, Trash2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api, del, json } from '../../api/client';
+import { ApiError, api, del, json, patch } from '../../api/client';
 import { useMe, usePasskeys, useSessions } from '../../api/hooks';
 import type { Passkey, Session } from '../../api/types';
+import { usePasskeysHere } from '../../auth/here';
 import { registerThisDevice, tellDeviceAccepted, type Accepted } from '../../auth/passkeys';
 import { dateLabelFromIso, localYmd, relativeDays } from '../../lib/format';
 import { deviceName } from '../../lib/device';
 import { useRemoval } from '../../lib/useRemoval';
 import {
-  ADD_THIS_DEVICE, ADDED, CHANGE_MY_PASSWORD, CURRENT_PASSWORD, DEVICE_SIGNED_OUT, LAST_SEEN, MY_PASSWORD_CHANGED, NEW_PASSWORD, NAME_THIS_DEVICE, NO_PASSKEYS, PASSKEY_REMOVED, PASSKEYS, REMOVE,
+  ADD_THIS_DEVICE, ADDED, CANCEL, CHANGE, CHANGE_MY_PASSWORD, EMAIL, EMAIL_HINT, EMAIL_SAVED, NO_EMAIL, YOUR_EMAIL, CURRENT_PASSWORD, DEVICE_SIGNED_OUT, LAST_SEEN, MY_PASSWORD_CHANGED, NEW_PASSWORD, NEW_PASSWORD_AGAIN, NAME_THIS_DEVICE, NO_PASSKEYS, PASSKEY_REMOVED, PASSKEYS, REMOVE,
   REMOVE_PASSKEY_BODY, REMOVE_PASSKEY_TITLE, SAVE, SIGN_IN_AND_DEVICES, SIGN_OUT, SIGN_OUT_DEVICE_BODY, SIGN_OUT_DEVICE_TITLE, SIGN_OUT_HERE_BODY, SIGN_OUT_HERE_TITLE,
-  SIGNED_IN_DEVICES, THIS_DEVICE, YOUR_PASSWORD, YOUR_PASSWORD_HINT,
+  SIGNED_IN_DEVICES, PASSKEY_ONLY_LINE, THIS_DEVICE, YOUR_PASSWORD, YOUR_PASSWORD_HINT, passkeysAt,
 } from '../../lib/copy';
 import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
 import { ConfirmSheet } from '../../ui/ConfirmSheet';
-import { Field } from '../../ui/Field';
+import { Field, FormError } from '../../ui/Field';
+import { NewPassword, newPasswordProblem } from '../../ui/NewPassword';
+import { fieldError } from '../../lib/formErrors';
 import { Notice } from '../../ui/Notice';
 import { RemovalLine } from '../../ui/RemovalLine';
 import { Sheet } from '../../ui/Sheet';
@@ -67,6 +70,7 @@ function AddDevice({ open, onClose }: { open: boolean; onClose: () => void }) {
 function Passkeys() {
   const queryClient = useQueryClient();
   const passkeys = usePasskeys();
+  const here = usePasskeysHere();    // project 5: passkeys are added only at Steward's address; listed anywhere
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState('');
   const [removing, setRemoving] = useState<number | null>(null);
@@ -94,8 +98,9 @@ function Passkeys() {
     <>
       <div className="section-head">
         <h2 className="subhead" ref={removal.anchor} tabIndex={-1}>{PASSKEYS}</h2>
-        <Button variant="quiet" icon={Plus} onClick={() => { removal.clear(); setAdding(true); }}>{ADD_THIS_DEVICE}</Button>
+        {here.data?.here === true && <Button variant="quiet" icon={Plus} onClick={() => { removal.clear(); setAdding(true); }}>{ADD_THIS_DEVICE}</Button>}
       </div>
+      {here.data?.here === false && <p className="small muted">{passkeysAt(here.data.address)}</p>}
       <RemovalLine removal={removal} />
       {error && <Notice tone="error">{error}</Notice>}
       <Card className="lines">
@@ -196,25 +201,86 @@ function Devices() {
   );
 }
 
+function MyEmail() {
+  const queryClient = useQueryClient();
+  const me = useMe();
+  const [open, setOpen] = useState(false);
+  const [email, setEmail] = useState('');
+  const [current, setCurrent] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<{ field: string; message: string } | null>(null);
+  const [done, setDone] = useState(false);
+  const mine = me.data?.user.email ?? null;
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api('/api/auth/me', patch({ email, current_password: current }));
+      await queryClient.invalidateQueries({ queryKey: ['me'] });
+      setCurrent('');
+      setOpen(false);
+      setDone(true);
+    } catch (err) {
+      const field = err instanceof ApiError ? (err.body as { field?: string } | null)?.field : undefined;
+      setError({ field: field ?? 'email', message: failure(err) });
+    }
+    setBusy(false);
+  }
+
+  return (
+    <div className="card device-form">
+      <h2 className="subhead">{YOUR_EMAIL}</h2>
+      <div className="section-head">
+        <span>{me.isSuccess ? mine ?? NO_EMAIL : ''}</span>
+        {!open && me.isSuccess && <Button variant="quiet" onClick={() => { setEmail(mine ?? ''); setDone(false); setOpen(true); }}>{CHANGE}</Button>}
+      </div>
+      {open && (
+        <form className="device-form" onSubmit={save}>
+          <Field label={EMAIL} hint={EMAIL_HINT} error={error?.field === 'email' ? error.message : ''}>
+            <input type="email" value={email} autoComplete="email" onChange={(e) => setEmail(e.target.value)} />
+          </Field>
+          <Field label={YOUR_PASSWORD} hint={YOUR_PASSWORD_HINT} error={error && error.field !== 'email' ? error.message : ''}>
+            <input type="password" value={current} autoComplete="current-password" onChange={(e) => setCurrent(e.target.value)} />
+          </Field>
+          <div className="row-actions">
+            <Button type="submit" busy={busy} disabled={!current}>{SAVE}</Button>
+            <Button variant="quiet" onClick={() => setOpen(false)}>{CANCEL}</Button>
+          </div>
+        </form>
+      )}
+      {done && <Notice>{EMAIL_SAVED}</Notice>}
+    </div>
+  );
+}
+
 function ChangeMine() {
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
+  const [again, setAgain] = useState('');
+  const [fieldMsg, setFieldMsg] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
 
   async function save(e: FormEvent) {
     e.preventDefault();
+    if (newPasswordProblem(next, again)) return;
     setBusy(true);
     setError('');
+    setFieldMsg(undefined);
     setDone(false);
     try {
       await api('/api/auth/password', json({ current_password: current, new_password: next }));
       setCurrent('');
       setNext('');
+      setAgain('');
       setDone(true);
     } catch (err) {
-      setError(failure(err));
+      const msg = fieldError(err, 'new_password');
+      if (msg) setFieldMsg(msg);
+      else setError(failure(err));
     }
     setBusy(false);
   }
@@ -223,19 +289,24 @@ function ChangeMine() {
     <form className="card device-form" onSubmit={save}>
       <h2 className="subhead">{CHANGE_MY_PASSWORD}</h2>
       <Field label={CURRENT_PASSWORD}><input type="password" value={current} autoComplete="current-password" onChange={(e) => setCurrent(e.target.value)} /></Field>
-      <Field label={NEW_PASSWORD} error={error}><input type="password" value={next} autoComplete="new-password" onChange={(e) => setNext(e.target.value)} /></Field>
-      <div className="row-actions"><Button type="submit" busy={busy} disabled={!current || !next}>{CHANGE_MY_PASSWORD}</Button></div>
+      <NewPassword value={next} again={again} error={fieldMsg} label={NEW_PASSWORD} againLabel={NEW_PASSWORD_AGAIN}
+        onChange={(v) => { setNext(v); setFieldMsg(undefined); }} onAgainChange={setAgain} />
+      {error && <FormError>{error}</FormError>}
+      <div className="row-actions"><Button type="submit" busy={busy} disabled={!current || !next || !again}>{CHANGE_MY_PASSWORD}</Button></div>
       {done && <Notice>{MY_PASSWORD_CHANGED}</Notice>}
     </form>
   );
 }
 
 export default function SignInDevices() {
+  const me = useMe();
+  const passkeyOnly = me.data?.user.password === false;   // joined by an invite link: no password to change
   return (
     <div className="screen">
       <h1>{SIGN_IN_AND_DEVICES}</h1>
       <div className="spage">
-        <ChangeMine />
+        <MyEmail />
+        {passkeyOnly ? <p className="card">{PASSKEY_ONLY_LINE}</p> : <ChangeMine />}
         <Passkeys />
         <Devices />
       </div>

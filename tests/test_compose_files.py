@@ -12,13 +12,15 @@ import json
 import pytest
 import yaml
 
+from tests.compose_env import interpolate
+
 ROOT = Path(__file__).resolve().parents[1]
 DEPLOY = ROOT / "deploy"
 VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
-OURS = re.compile(r"^ghcr\.io/steward-money/steward(-proxy|-gateway)?:(\S+)$")   # the images release.yml publishes
-TAILSCALE = "tailscale/tailscale:v1.104.1@sha256:87c55d6be56ad85b3d8bceca5f87f73de288c609131460dd1be1874c250cc41d"
+OURS = re.compile(r"^ghcr\.io/steward-money/steward(-proxy|-gateway)?:\$\{STEWARD_VERSION:-([^}]+)\}$")   # the images release.yml publishes
+TAILSCALE = "tailscale/tailscale:v1.104.7@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4"
 HEALTH = ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8420/api/health')"]
-OLLAMA = "ollama/ollama:0.40.16@sha256:910d0d8107b538fb0894e63163eb195de0cc7aefcbc666dc62d3b18f71124592"
+OLLAMA = "ollama/ollama:0.40.17@sha256:ccc42bcd3d5fcf7ab0d532b300382154e1a4da56fc666bdb313b78ebdd912754"
 GATEWAY_HEALTH = ["CMD", "python", "-c", "import socket;socket.create_connection(('127.0.0.1', 8430), 5).close()"]
 GATEWAY_NETS = ["gateway-private", "gateway-egress"]
 PROXY_PORT = "${STEWARD_PROXY_BIND:-127.0.0.1}:"
@@ -39,11 +41,65 @@ def services(name="compose.yml") -> dict:
 
 def test_steward_is_the_release_image_on_localhost_with_the_data_folder():
     s = services()["steward"]
-    assert s["image"] == f"ghcr.io/steward-money/steward:{VERSION}"
-    assert s["ports"] == ["127.0.0.1:8420:8420"] and s["volumes"] == ["./data:/data"]
+    assert s["image"] == f"ghcr.io/steward-money/steward:${{STEWARD_VERSION:-{VERSION}}}"
+    assert s["ports"] == ["127.0.0.1:8420:8420"] and s["volumes"] == ["${STEWARD_DATA_VOLUME:-./data}:/data"]
     assert s["env_file"] == ".env" and s["restart"] == "unless-stopped" and "profiles" not in s
     assert s["healthcheck"]["test"] == HEALTH
     assert {k: s[k] for k in LOCKED} == LOCKED
+
+
+def test_an_install_without_the_volume_setting_keeps_its_data_folder():          # C4
+    mount = services()["steward"]["volumes"][0]
+    assert interpolate(mount, {}) == "./data:/data"
+    assert interpolate(mount, {"STEWARD_DATA_VOLUME": ""}) == "./data:/data"
+    assert interpolate(mount, {"STEWARD_DATA_VOLUME": "steward-data"}) == "steward-data:/data"
+    assert compose()["volumes"]["steward-data"] == {}
+
+
+def test_the_env_example_opts_new_installs_into_the_volume_and_warns_existing_ones():
+    env = (DEPLOY / ".env.example").read_text()
+    assert "\nSTEWARD_DATA_VOLUME=steward-data\n" in env and "Already running Steward from ./data" in env
+    assert "\n# STEWARD_BASE_URL=" in env and "\nSTEWARD_BASE_URL=" not in env
+
+
+def _docker_compose_or_skip():
+    if shutil.which("docker") is None or subprocess.run(["docker", "compose", "version"], capture_output=True).returncode:
+        pytest.skip("no docker compose here")
+
+
+@pytest.mark.parametrize("env_line, expected", [
+    ("", {"type": "bind", "source": "data"}),
+    ("STEWARD_DATA_VOLUME=steward-data\n", {"type": "volume", "source": "steward-data"}),
+])
+def test_compose_resolves_the_data_source_both_ways(tmp_path, env_line, expected):
+    _docker_compose_or_skip()
+    for rel in ("compose.yml", "tailscale/serve.json"):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(DEPLOY / rel, tmp_path / rel)
+    (tmp_path / ".env").write_text(env_line)
+    env = {k: v for k, v in os.environ.items() if k != "STEWARD_DATA_VOLUME"} | {"COMPOSE_PROFILES": ""}
+    p = subprocess.run(["docker", "compose", "--project-directory", str(tmp_path), "-f", "compose.yml", "config",
+                        "--format", "json"], cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr
+    mount = json.loads(p.stdout)["services"]["steward"]["volumes"][0]
+    assert mount["type"] == expected["type"] and mount["target"] == "/data"
+    want = str(tmp_path / expected["source"]) if expected["type"] == "bind" else expected["source"]
+    assert mount["source"] == want
+
+
+def test_deploy_files_check_out_with_lf_endings(tmp_path):        # V12
+    # git's own reading of the tree's .gitattributes, in a scratch repository: the export runs this suite in a plain
+    # folder with no .git, where check-attr in ROOT answers nothing (the 0.2.0-rc.1 export dry run).
+    # Only the .gitattributes files above a path apply to it: the root's, and any under deploy/.
+    rules = [Path(".gitattributes"), *sorted(p.relative_to(ROOT) for p in DEPLOY.rglob(".gitattributes"))]
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    for rel in rules:
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(ROOT / rel, tmp_path / rel)
+    files = ["deploy/.env.example", "deploy/compose.yml", "deploy/tailscale/serve.json"]
+    out = subprocess.run(["git", "-C", str(tmp_path), "check-attr", "eol", *files], check=True, capture_output=True,
+                         text=True).stdout
+    assert out.splitlines() == [f"{f}: eol: lf" for f in files]
 
 
 def test_the_profiles_are_tailscale_domain_lan_gateway_and_ollama():
@@ -51,7 +107,8 @@ def test_the_profiles_are_tailscale_domain_lan_gateway_and_ollama():
         "steward": None, "tailscale": ["tailscale"], "proxy": ["domain"], "proxy-lan": ["lan"],
         "gateway": ["gateway"], "ollama": ["ollama"], "gateway-nvidia": ["gateway-nvidia"],
         "ollama-nvidia": ["gateway-nvidia"], "gateway-amd": ["gateway-amd"], "ollama-amd": ["gateway-amd"],
-        "ollama-pull": ["ollama-pull"]}   # its own profile: `up` never starts it, `docker compose run` does
+        "ollama-pull": ["ollama-pull"],
+        "ollama-gpu": ["ollama-nvidia"]}   # ollama-pull: its own profile: `up` never starts it, `docker compose run` does
 
 
 def test_nothing_is_published_beyond_this_box_unless_env_says_so():
@@ -81,8 +138,17 @@ def test_every_steward_money_image_tag_is_the_package_version():
     from steward import __version__
     assert VERSION == __version__
     tags = [(p.name, m[1]) for p in sorted(DEPLOY.glob("*.yml"))
-            for m in re.finditer(r"ghcr\.io/steward-money/steward(?:-proxy|-gateway)?:([^\s@\"']+)", p.read_text())]
+            for m in re.finditer(r"ghcr\.io/steward-money/steward(?:-proxy|-gateway)?:\$\{STEWARD_VERSION:-([^}]+)\}", p.read_text())]
     assert len(tags) >= 4 and all(t == __version__ for _, t in tags), tags
+    assert f"\n# STEWARD_VERSION={__version__}\n" in (DEPLOY / ".env.example").read_text()
+
+
+def test_one_setting_moves_every_published_image():
+    imgs = {n: s["image"] for n, s in services().items() if s["image"].startswith("ghcr.io/steward-money/")}
+    assert set(imgs) == {"steward", "proxy", "proxy-lan", "gateway"}
+    assert {interpolate(i, {"STEWARD_VERSION": "9.9.9"}).rsplit(":", 1)[1] for i in imgs.values()} == {"9.9.9"}
+    assert {interpolate(i, {}).rsplit(":", 1)[1] for i in imgs.values()} == {VERSION}
+    assert f"\n# STEWARD_VERSION={VERSION}\n" in (DEPLOY / ".env.example").read_text()
 
 
 def test_the_demo_runs_the_same_release_image():
@@ -112,20 +178,20 @@ def test_the_tailscale_sidecar_keeps_its_logs_on_this_box():
 def test_the_proxies_are_locked_down_and_keep_their_secrets_to_themselves():
     for name in ("proxy", "proxy-lan"):
         s = services()[name]
-        assert s["image"] == f"ghcr.io/steward-money/steward-proxy:{VERSION}"
+        assert s["image"] == f"ghcr.io/steward-money/steward-proxy:${{STEWARD_VERSION:-{VERSION}}}"
         assert s["read_only"] is True and s["tmpfs"] == ["/tmp"] and s["user"] == "0:0"
         assert s["cap_drop"] == ["ALL"] and s["cap_add"] == ["NET_BIND_SERVICE"]
         assert s["security_opt"] == ["no-new-privileges:true"] and s["volumes"] == ["caddy-data:/data"]
         assert s["env_file"] == [{"path": "proxy.env", "required": False}]
     assert "environment" not in services()["proxy"]                     # its mode comes from proxy.env
     assert services()["proxy-lan"]["environment"] == {"STEWARD_TLS": "internal"}
-    assert set(compose()["volumes"]) == {"tailscale-state", "caddy-data", "gateway-config", "gateway-state", "gateway-models",
+    assert set(compose()["volumes"]) == {"steward-data", "tailscale-state", "caddy-data", "gateway-config", "gateway-state", "gateway-models",
                                        "ollama-models"}
 
 
 def test_the_gateway_is_our_image_with_its_own_volumes_and_a_health_check():
     s = services()["gateway"]
-    assert s["image"] == f"ghcr.io/steward-money/steward-gateway:{VERSION}"
+    assert s["image"] == f"ghcr.io/steward-money/steward-gateway:${{STEWARD_VERSION:-{VERSION}}}"
     assert s["restart"] == "unless-stopped" and "env_file" not in s and "environment" not in s
     assert s["volumes"] == ["gateway-config:/etc/steward-gateway", "gateway-state:/var/lib/steward-gateway",
                             "gateway-models:/var/cache/steward-gateway"]
@@ -154,7 +220,7 @@ def test_the_bare_names_gateway_and_ollama_are_answered_only_by_compose():
     svc = services()
     on_private = {n for n, s in svc.items() if "gateway-private" in s.get("networks", [])}
     assert on_private == {"steward", "gateway", "ollama", "gateway-nvidia", "ollama-nvidia", "gateway-amd",
-                          "ollama-amd"}   # a new service here must decide whether it needs the keys
+                          "ollama-amd", "ollama-gpu"}   # a new service here must decide whether it needs the keys
     for name in ("steward", "gateway", "gateway-nvidia", "gateway-amd"):                       # the two that call another by bare name; Ollama calls none
         assert {k: svc[name].get(k) for k in COMPOSE_NAMES_ONLY} == COMPOSE_NAMES_ONLY, name
 
@@ -165,7 +231,7 @@ def test_ollama_is_pinned_and_keeps_its_models():
     assert o["volumes"] == ["ollama-models:/root/.ollama"] and {k: o[k] for k in LOCKED} == LOCKED
 
 
-OLLAMAS = ("ollama", "ollama-nvidia", "ollama-amd", "ollama-pull")
+OLLAMAS = ("ollama", "ollama-nvidia", "ollama-amd", "ollama-pull", "ollama-gpu")   # the no-way-out and no-cloud tests cover it
 # Ollama 0.40.15's envconfig reads OLLAMA_NO_CLOUD (docs/faq.mdx, "How do I disable Ollama's cloud features?"). Off,
 # a model name ending in :cloud can't send a description to Ollama's hosted models, and the server's timer stops
 # fetching model recommendations from ollama.com (server/model_recommendations.go), which it does every four hours
@@ -181,7 +247,7 @@ def test_ollama_reads_descriptions_with_no_way_out_and_its_cloud_features_off():
     gateway-private, which is internal, so with no route out it contacts nothing, idle or categorizing. Claims P1, P9."""
     svc = services()
     assert compose()["networks"]["gateway-private"] == {"internal": True}
-    for name in ("ollama", "ollama-nvidia", "ollama-amd"):
+    for name in ("ollama", "ollama-nvidia", "ollama-amd", "ollama-gpu"):
         assert list(svc[name]["networks"]) == ["gateway-private"], name
         assert "ports" not in svc[name], name
     for name in OLLAMAS:
@@ -241,10 +307,13 @@ APP_STORABLE = ("STEWARD_SMTP_HOST", "STEWARD_SMTP_PORT", "STEWARD_SMTP_USER", "
                 "STEWARD_MAIL_FROM", "STEWARD_TIMEZONE", "STEWARD_BACKUP_AT", "STEWARD_BACKUP_PING_URL")
 
 
-def test_the_env_example_is_compose_safe_and_keeps_secrets_empty():
+def test_the_env_example_is_compose_safe_and_keeps_secrets_empty(monkeypatch, tmp_path):
+    for k in [k for k in os.environ if k.startswith("STEWARD_")]:
+        monkeypatch.delenv(k)
     lines = [l for l in (DEPLOY / ".env.example").read_text().splitlines() if l.strip() and not l.startswith("#")]
     assert all(re.fullmatch(r"[A-Z_]+=[^$'\"]*", l) for l in lines), lines
-    assert dict(l.split("=", 1) for l in lines)["STEWARD_BASE_URL"] == "http://localhost:8420"
+    from steward.settings import Settings
+    assert Settings(_env_file=DEPLOY / ".env.example", data_dir=tmp_path).base_url == "http://localhost:8420"
 
 
 def test_the_env_example_leaves_app_settings_to_the_app(monkeypatch, tmp_path):
@@ -281,13 +350,14 @@ def test_compose_parses_with_every_profile(tmp_path):
     for args in (["-f", "compose.yml", "--profile", "tailscale", "--profile", "domain", "--profile", "lan",
                   "--profile", "gateway", "--profile", "ollama"],
                  ["-f", "compose.yml", "--profile", "gateway-nvidia", "--profile", "gateway-amd"],   # they replace the two
+                 ["-f", "compose.yml", "--profile", "gateway", "--profile", "ollama-nvidia"],
                  ["-f", "compose.demo.yml"]):
         p = subprocess.run(["docker", "compose", "--project-directory", str(tmp_path), *args, "config", "-q"],
                            cwd=tmp_path, env=env, capture_output=True, text=True)
         assert p.returncode == 0, p.stderr
 
 
-OLLAMA_ROCM = "ollama/ollama:0.40.16-rocm@sha256:85b3c895222b1ddc9d63c40b20fc74f37a37593dcbbdfbf28910a925e43ead00"
+OLLAMA_ROCM = "ollama/ollama:0.40.17-rocm@sha256:da9a8c4452ad453e7c256079fc3e0939efb1d8361706d4e437555a08c3162faa"
 # Both networks answer to "gateway": a GPU gateway must be found by the two-gateways check on either one.
 ALIASED = {"gateway-private": {"aliases": ["gateway"]}, "gateway-egress": {"aliases": ["gateway"]}}
 NVIDIA_GPU = {"resources": {"reservations": {"devices": [{"driver": "nvidia", "count": "all", "capabilities": ["gpu"]}]}}}
@@ -379,11 +449,19 @@ def test_nvidia_reserves_the_gpu_and_amd_passes_its_devices():
         assert "deploy" not in svc[name] and "devices" not in svc[name], name
 
 
+def test_the_cpu_gateway_pairs_with_ollama_on_an_nvidia_gpu():
+    s = services()["ollama-gpu"]
+    assert s["profiles"] == ["ollama-nvidia"] and s["image"] == OLLAMA and "depends_on" not in s
+    assert s["networks"] == {"gateway-private": {"aliases": ["ollama"]}} and s["deploy"] == NVIDIA_GPU
+    assert "build" not in s and "STEWARD_GPU_LICENSE_ACCEPTED" not in str(s)
+
+
 def test_the_env_example_offers_the_gpu_settings_commented():
     env = (DEPLOY / ".env.example").read_text()
     for line in ("# STEWARD_GPU_LICENSE_ACCEPTED=nvidia", "# STEWARD_RENDER_GID="):
         assert f"\n{line}\n" in env, line
     assert "\nSTEWARD_GPU_LICENSE_ACCEPTED=" not in env and "instead of gateway and ollama" in env
+    assert "ollama-nvidia" in env
 
 
 GUIDE = ROOT / "docs" / "guides" / "gateway.md"
@@ -395,7 +473,7 @@ def test_the_gateway_guide_gives_the_commands_compose_runs():
                     "## Pairing", "## Reading PDFs"):
         assert f"\n{heading}\n" in doc, heading
     for line in ("COMPOSE_PROFILES=tailscale,gateway,ollama", "STEWARD_GATEWAY_URL=http://gateway:8430",
-                 "docker compose run --rm --no-deps gateway bash -c 'umask 077; read -rsp",
+                 "docker compose run --rm --no-deps gateway steward-gateway set-key",
                  "docker compose run --rm --no-deps gateway steward-gateway check",
                  "docker compose exec gateway steward-gateway pair",
                  "docker compose exec gateway steward-gateway pdf-check",
@@ -414,3 +492,10 @@ def test_optional_env_files_are_why_compose_2_24_is_the_floor():
                 if any(isinstance(e, dict) and e.get("required") is False for e in svc.get("env_file", []))]
     assert optional
     assert "Compose 2.24" in (ROOT / "docs/quickstart/install.md").read_text()
+
+
+def test_the_tailscale_key_file_is_still_honoured():          # spec 8.5
+    s = services()["tailscale"]
+    assert s["env_file"] == [{"path": "tailscale.env", "required": False}] and "TS_AUTHKEY" not in s["environment"]
+    assert "\nTS_AUTHKEY=\n" in (DEPLOY / "tailscale" / "tailscale.env.example").read_text()
+    assert "auth key instead" in (ROOT / "docs/guides/access.md").read_text()

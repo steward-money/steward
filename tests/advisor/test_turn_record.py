@@ -1,7 +1,7 @@
 """Each question leaves a chat_turn row the Ask page replays (plan B ruling 1), and the turn's events carry what the
 page needs: the turn id, the alias labels, step words and the time-and-cost line."""
 import json
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import select
@@ -33,10 +33,10 @@ def household(books, ours, engine):
     return next(p.id for p in books.people(ours.id) if p.username == "alex")
 
 
-def env_for(books, book, user_id, gateway):
+def env_for(books, book, user_id, gateway, now=lambda: NOW):
     return AskEnv(bind=books.engine_for(book).execution_options(immediate=True), directory=books.directory, book=book,
                   user_id=user_id, people=lambda: books.people(book.id), plan_cache=books.plan_cache(book.id),
-                  gateway=gateway, now=lambda: NOW, today=lambda: TODAY)
+                  gateway=gateway, now=now, today=lambda: TODAY)
 
 
 def one_tool_round():
@@ -73,7 +73,29 @@ def test_a_turn_leaves_a_record_of_what_was_typed_sent_and_spent(books, ours, ho
         assert (t.asked, t.sent, t.user_id, t.conversation_id) == (Q, SENT, household, prep.conversation_id)
         assert json.loads(t.steps) == ["accounts"] and [c["label"] for c in json.loads(t.chips)] == ["Person 2"]
         assert (t.stop, t.line, t.cost_cents) == ("end_turn", None, 9)
-        assert t.ms >= 0 and t.ended_at is not None and t.approval is None and t.store_rows == 0
+        assert t.ms == 0 and t.ended_at is not None and t.approval is None and t.store_rows == 0
+
+
+class SteppingGateway(StubGateway):
+    """Moves the injected clock by `step` when the turn connects, so the turn's length is known."""
+
+    def __init__(self, clock: dict, step: timedelta, frames=()):
+        super().__init__(frames)
+        self.clock, self.step = clock, step
+
+    def connect(self, timeout: float = 5.0):
+        self.clock["now"] += self.step
+        return super().connect(timeout)
+
+
+@pytest.mark.parametrize("step, want_ms", [(timedelta(seconds=2.5), 2500), (timedelta(seconds=-5), 0)])
+def test_the_turn_records_the_injected_clocks_duration_never_below_zero(books, ours, household, step, want_ms):
+    clock = {"now": NOW}
+    env = env_for(books, ours, household, SteppingGateway(clock, step, one_tool_round()), now=lambda: clock["now"])
+    prep = start_turn(env, Q)
+    list(run_turn(env, prep))
+    with Session(books.engine_for(ours)) as db:
+        assert db.scalar(select(ChatTurn.ms).where(ChatTurn.turn_id == prep.turn_id)) == want_ms
 
 
 def test_a_turn_that_never_reaches_gateway_still_leaves_its_record(books, ours, household):

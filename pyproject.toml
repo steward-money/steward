@@ -1,26 +1,27 @@
 [project]
 name = "steward"
-version = "0.1.2"
+version = "0.2.0-rc.1"
 description = "Household finance vault"
 license = "AGPL-3.0-or-later"
 requires-python = ">=3.12"
 dependencies = [
   "fastapi>=0.162.7",
   "uvicorn[standard]>=0.54.0",
-  "sqlalchemy>=2.1.8",
+  "sqlalchemy>=2.1.9",
   "alembic>=1.20.1",
-  "sqlcipher3-binary>=0.5",
+  "sqlcipher3-binary>=0.5; platform_machine != 'aarch64'",
+  "sqlcipher3==0.6.0; platform_machine == 'aarch64'",
   "argon2-cffi>=23.1",
   "pydantic-settings>=2.16.3",
-  "typer>=0.29.1",
+  "typer>=0.29.2",
   "httpx2>=2.16.0",
-  "python-multipart>=0.0.33",
+  "python-multipart>=0.0.34",
   "webauthn>=3.0",
   "numpy>=2.0",
   "defusedxml>=0.7",
   "cryptography>=46",
   "websockets>=17.4",
-  "pdfplumber>=0.11.7",
+  "pdfplumber>=0.11.11",
   "pdfminer.six>=20251107",
   "pypdfium2>=5.15.2",
   "Pillow>=11.0",
@@ -32,16 +33,24 @@ steward-gateway = "steward_gateway.cli:app"
 
 [dependency-groups]
 dev = [
+    "hypothesis==6.170.17",   # property tests: the password rule (simple install 4a) and the redaction rules
     "pytest>=9.2.0",
     "pytest-timeout>=2.3",
     "pytest-xdist>=3.6",
-    "pyyaml>=6",
+    "pyyaml>=6.0.4",
     "reportlab>=4.2",
     {include-group = "gateway"},
 ]
 # The gateway (spec 3.4). Never installed in the NAS image (`uv sync --frozen --no-dev`).
 gateway = [
-    "anthropic==2.8.0",
+    "anthropic==2.12.0",
+]
+# The manager's dependencies (simple install 3a). steward_manager imports nothing else (tests/test_packaging.py); the
+# versions are the ones Steward's lock already holds.
+manager = [
+    "fastapi",
+    "uvicorn",
+    "httpx2",
 ]
 # GLiNER-PII and Presidio for the gateway's redaction (spec 4.3). The gateway's machine only.
 models = [
@@ -55,8 +64,13 @@ models = [
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+# On arm64, sqlcipher3 is built from its sdist (setup.py only), so the build backend is pinned too.
+[tool.uv]
+build-constraint-dependencies = ["setuptools==84.2.1"]
+
 [tool.hatch.build.targets.wheel]
-packages = ["src/steward", "src/steward_boundary", "src/steward_gateway", "src/steward_pdf"]
+packages = ["src/steward", "src/steward_boundary", "src/steward_gateway", "src/steward_pdf",
+            "src/steward_manager"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -69,4 +83,5 @@ markers = [
     "models: real GLiNER-PII and Presidio evals; needs `uv sync --group models` (the gateway's machine)",
     "live: calls the real Anthropic API; opt-in, JR runs it by hand on the gateway's machine",
     "real_clock: runs on the real clock instead of the test clock (tests/conftest.py, fake_clock)",
+    "confined_child: starts the real confined PDF child; skipped where the sandbox isn't built for the machine, only in tests/conftest.py's SANDBOX_FILES",
 ]

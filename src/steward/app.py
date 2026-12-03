@@ -1,5 +1,8 @@
 import logging
+import os
+import signal
 from contextlib import asynccontextmanager
+from datetime import timedelta
 
 import httpx2
 from fastapi import FastAPI, Request
@@ -9,7 +12,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from steward import clock, gateway_name
 from steward.advisor.gateway import client_from_settings
 from steward.advisor.monitor import AdvisorMonitor, AdvisorRuntime
-from steward.api import advisor_tools, grants as grants_api, books as books_api, accounts, asset_classes, auth, business, care, categorize, cashflow, changes, chat, children, csp_report, events, facts, flags, growth, health, home, exports, imports, install, inventory, inventory_files, investments, labels, notes, passkeys, plan, profile, ready, reimburse, review, same_accounts, setasides, setup as setup_api, simplefin, spending, statements as statements_api, ss, suggestions, summary, tax_forms, taxes, transactions, undo, watching, welcome
+from steward.api import advisor_tools, grants as grants_api, books as books_api, accounts, asset_classes, auth, business, care, categorize, cashflow, changes, chat, children, csp_report, events, facts, flags, growth, health, home, exports, imports, install, install_health, join, inventory, inventory_files, investments, labels, machine_check, notes, passkeys, password_check, plan, profile, ready, reimburse, review, same_accounts, setasides, setup as setup_api, setup_restore, simplefin, spare_key, spending, statements as statements_api, ss, suggestions, summary, tax_forms, taxes, transactions, undo, watching, welcome
 from steward.api.exports import Downloads
 from steward.api.compress import CompressReads
 from steward.api.first_run import FirstRun, gate_on
@@ -23,13 +26,13 @@ from steward.auth.passkeys import ChallengeStore
 from steward.auth.devices import DeviceKeys, DeviceLockouts
 from steward.auth.ratelimit import RateLimiter
 from steward.books import sample
-from steward.books.jobs import sync_all_books
+from steward.books.jobs import last_synced, sync_all_books
 from steward.books.registry import BookRegistry
 from steward.books.sample_guard import SAMPLE_REFUSED, SampleRefused
 from steward.deps import now
 from steward.logs import RequestLog
 from steward.mail import FakeMailer, Mailer, SmtpMailer
-from steward.scheduler import Scheduler
+from steward.scheduler import Scheduler, WallClockTimer
 from steward.services.catchup import maybe_catch_up
 from steward.services import book_export, scheduled_backup
 from steward.services.import_staging import ImportStaging
@@ -73,7 +76,18 @@ def create_app(settings: Settings | None = None, books: BookRegistry | None = No
         if settings.env != "test":
             plan_warm.kick()    # new figures: the next Plan open finds them worked out (phase 18)
 
-    scheduler = (Scheduler(settings.sync_hours * 3600, sync_job)
+    sync_timer = WallClockTimer(timedelta(hours=settings.sync_hours), lambda: last_synced(books))
+
+    def sync_tick() -> None:
+        """Each minute: sync when the hours since the last sync have passed on the clock, so time asleep or switched
+        off counts. The run is marked first, so a failed sync waits a full interval. Its own thread, so a long sync
+        never holds up the backup or the alerts on steward-watch."""
+        t = now()
+        if sync_timer.due(t):
+            sync_timer.ran(t)
+            app.state.sync_job()
+
+    scheduler = (Scheduler(60, sync_tick)
                  if settings.sync_hours > 0 and settings.env != "test" else None)
 
     @asynccontextmanager
@@ -148,11 +162,10 @@ def create_app(settings: Settings | None = None, books: BookRegistry | None = No
     advisor_client = gateway if gateway is not None else client_from_settings(settings)
     app.state.advisor = AdvisorRuntime(advisor_client, AdvisorMonitor(advisor_client, books))
     app.state.sync_job = sync_job
+    app.state.sync_tick = sync_tick
     app.state.plan_warm = plan_warm
     app.state.scheduler = scheduler
     app.state.mailer = mailer or (FakeMailer() if settings.env == "test" else SmtpMailer(settings, app_settings))
-
-    backup_since = now()   # the built-in backup's "since" with no record: a fresh install waits for the next scheduled time
 
     def watch_job() -> None:
         try:
@@ -168,7 +181,7 @@ def create_app(settings: Settings | None = None, books: BookRegistry | None = No
         except Exception:  # noqa: BLE001 - never kill the scheduler thread
             log.exception("The statement sweep failed")
         try:
-            scheduled_backup.backup_tick(books, http, settings, now(), backup_since, app_settings)
+            scheduled_backup.backup_tick(books, http, settings, now(), app_settings)
         except Exception:  # noqa: BLE001 - never kill the scheduler thread
             log.exception("The scheduled backup failed")
         try:
@@ -215,6 +228,13 @@ def create_app(settings: Settings | None = None, books: BookRegistry | None = No
 
     app.state.use_gateway = use_gateway
 
+    def restart() -> None:
+        """A restore on a new computer (api/setup_restore.py): Steward ends itself as `docker stop` would, and Compose's
+        restart: unless-stopped starts it again, when serve finishes the restore before it opens anything."""
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    app.state.restart = restart
+
     app.state.challenges = ChallengeStore()
     app.state.rate_limits = RateLimiter()           # hardening plan: per-address limits, in memory like the challenges
     app.state.device_keys = DeviceKeys.from_master(books.master)   # issue #7: the device cookie, signed with steward.key
@@ -237,13 +257,20 @@ def create_app(settings: Settings | None = None, books: BookRegistry | None = No
 
     app.include_router(health.router)
     app.include_router(csp_report.router)
+    app.include_router(password_check.router)
     app.include_router(auth.router)
     app.include_router(auth.users_router)
     app.include_router(passkeys.router)
     app.include_router(setup_api.router)
+    app.include_router(setup_restore.router)
     app.include_router(install.router)
+    app.include_router(spare_key.router)
+    app.include_router(machine_check.router)
+    app.include_router(install_health.router)
     app.include_router(books_api.router)
     app.include_router(books_api.invites_router)
+    app.include_router(join.router)
+    app.include_router(join.book_router)
     app.include_router(books_api.book_router)
     for r in BOOK_ROUTERS:
         app.include_router(r, prefix="/api/b/{slug}")

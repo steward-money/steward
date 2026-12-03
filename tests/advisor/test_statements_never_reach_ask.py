@@ -5,6 +5,7 @@ import json
 from datetime import date
 from pathlib import Path
 
+import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -25,6 +26,7 @@ def test_no_advisor_module_imports_the_wire():
     assert not [str(p) for p in root.rglob("*.py") if "statements_wire" in p.read_text()]
 
 
+@pytest.mark.confined_child
 def test_asking_about_a_statement_row_never_carries_the_file_page_or_period(app, client, books, ours, ddb, db):
     make_person(ddb, "jr", [(ours.id, "manager")])
     login(client, "jr")
@@ -45,6 +47,7 @@ def test_asking_about_a_statement_row_never_carries_the_file_page_or_period(app,
         assert word not in said.lower(), word
 
 
+@pytest.mark.confined_child
 def test_asking_about_an_investment_account_never_carries_the_statement(app, client, books, ours, ddb, db):
     make_person(ddb, "jr", [(ours.id, "manager")])
     login(client, "jr")

@@ -16,6 +16,10 @@ const OTHER_FOCUS: Record<string, string> = {
   '/src/screens/settings/Members.tsx BACK_TO_OPENER': 'a role change keeps its select, which opened the sheet',
   '/src/frame/YouMenu.tsx BACK_TO_OPENER': 'signing out leaves the page; a cancel goes back to the You button',
   '/src/screens/ready/GatewayPanel.tsx toPairForm': "Pair again opens the pairing form, and focus goes to its code box",
+  '/src/manager/screens/Phone.tsx toAction': 'confirming swaps the off button for the Turning phone access off list, which takes focus (tabIndex -1), then the on-again button when it is off; nothing is removed',
+  '/src/manager/screens/Phone.tsx toProgress': 'using the numbered name starts phone access again, and the progress list, which takes focus (tabIndex -1), replaces the question; nothing is removed',
+  '/src/manager/screens/Ask.tsx toAction': 'turning Ask off swaps its button for the Turning Ask off status line, which takes focus, then the turn-on button once it is off; the key removal beside it uses the removal returnTo',
+  '/src/manager/screens/Backups.tsx toStatus': 'a restore replaces its buttons with a status line, which takes focus; nothing is removed',
 };
 
 /** The design page shows the danger button style with a sample label; it removes nothing. */

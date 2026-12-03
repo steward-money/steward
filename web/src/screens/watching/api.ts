@@ -32,7 +32,7 @@ export type FlagPage = FlagRow & {
 };
 export type Floor = { item_id: number; name: string; sub: string; balance_cents: number | null; floor_cents: number | null; under: boolean };
 export type KnownPayee = { id: number; payee: string; range: string; added: string; note: string | null };
-export type Person = { user_id: number; name: string; role: 'manager' | 'viewer'; role_label: string; urgent: boolean; summary: boolean; can_change: boolean; is_me: boolean };
+export type Person = { user_id: number; name: string; role: 'manager' | 'viewer'; role_label: string; urgent: boolean; summary: boolean; can_change: boolean; is_me: boolean; has_email: boolean };
 export type WatchSettings = {
   large_cents: number; cash_alert_floor_cents: number; default_cash_floor_cents: number; default_cents: number; floors: Floor[]; known: KnownPayee[];
   mail: { ready: boolean; last_sent: string | null; failure: { title: string; line: string } | null };

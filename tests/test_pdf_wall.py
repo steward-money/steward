@@ -21,12 +21,14 @@ from tests.test_statement_sandbox import FakeProc, _popen
 GOOD = {"confined": True, "seccomp": 2, "walled": True, "probe": "refused", "canary": "ok"}
 
 
+@pytest.mark.confined_child
 def test_the_child_walls_its_reads_and_still_reads_a_pdf():
     got = S.confinement()
     assert got == GOOD
     assert S.can_wall(got)
 
 
+@pytest.mark.confined_child
 def test_the_selfcheck_still_holds_behind_the_wall_and_runs_at_nice_10():
     got = S.selfcheck()
     assert got["seccomp"] == 2 and got["cwd_empty"] is True and got["write"] == "refused"
@@ -168,8 +170,8 @@ def test_nothing_decides_a_read_on_the_filter_alone(caplog):
         if "confinement" in names and path.name != "sandbox.py":
             askers.append(path.relative_to(SRC).as_posix())
             assert "can_wall" in names, f"{path} asks for the report but doesn't decide with can_wall"
-    assert sorted(askers) == ["steward/services/statements/where.py", "steward_gateway/cli.py",
-                              "steward_gateway/pdf.py"]
+    assert sorted(askers) == ["steward/services/machine_timing.py", "steward/services/statements/where.py",
+                              "steward_gateway/cli.py", "steward_gateway/pdf.py"]
     assert where.resolve("auto", probe=True, check=lambda: FILTER_ONLY) == "gateway"
     assert where.resolve("auto", probe=True, check=lambda: GOOD) == "local"
     caplog.set_level(logging.WARNING)
@@ -208,6 +210,7 @@ def _one_file(folder: str) -> str | None:
         return None
 
 
+@pytest.mark.confined_child
 def test_a_read_under_sys_path_fails_inside_the_wall():
     """#12: a taken-over reader can't read the interpreter's files, the installed packages or Steward's source: one
     file from every sys.path folder, plus the sandbox's own source and pdfplumber's, tried for real behind the wall.
@@ -328,6 +331,7 @@ def test_every_import_the_pdf_libraries_make_on_first_use_is_preloaded_or_never_
     assert missing == []
 
 
+@pytest.mark.confined_child
 @pytest.mark.parametrize("kind", FIRST_USE)
 def test_files_that_load_code_on_first_use_read_and_render_the_same_behind_the_wall(kind):
     """A CID font's character maps, a ToUnicode map's UTF-16 codec, and AES, whose cryptography backend loads on first

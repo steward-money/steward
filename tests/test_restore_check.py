@@ -19,6 +19,11 @@ NOW = datetime(2026, 10, 28, 9, 0)          # 7.5 hours after the run
 
 
 def _run(books, dest, monkeypatch, stamp=STAMP):
+    """A backup run, of an install with an account: one with none isn't backed up (services/backup.py)."""
+    from steward.auth.setup_link import has_people_in
+    if not has_people_in(books.directory):
+        with Session(books.directory) as ddb:
+            make_person(ddb, "alex")
     monkeypatch.setattr(bk, "_stamp", lambda: stamp)
     written, skipped = bk.backup_all(books, dest)
     return skipped

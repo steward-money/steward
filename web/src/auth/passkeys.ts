@@ -57,6 +57,19 @@ export async function registerThisDevice(label: string, currentPassword: string)
   return r.passkey;
 }
 
+/** Joins by an invite link (api/join.py): the passkey is made first and checked by the server before anything is
+ * written, so a closed prompt leaves the link usable. The token goes only in these request bodies. Signs the person
+ * in; answers with the book they joined. */
+export async function joinWithPasskey(token: string, name: string, label: string): Promise<{ slug: string; name: string }> {
+  const { options, challenge_id } = await api<{ options: Parameters<typeof startRegistration>[0]['optionsJSON']; challenge_id: string }>(
+    '/api/join/options', json({ token, name }));
+  let credential;
+  try { credential = await startRegistration({ optionsJSON: options }); } catch (e) { browserFailure(e, 'registration'); }
+  const r = await api<{ book: { slug: string; name: string } }>(
+    '/api/join', json({ token, name, challenge_id, credential, device_label: label }));
+  return r.book;
+}
+
 async function verify(challenge: Challenge, credential: AuthenticationResponseJSON, deviceLabel: string): Promise<Me['user']> {
   try {
     const r = await api<{ user: Me['user'] }>('/api/auth/passkeys/login/verify',

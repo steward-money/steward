@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { dateLabel, dateLabelFromIso, localYmd, relativeDays } from './format';
-import { addDays, clockTime, dayOf, daysBetween, forgetHouseholdZone, householdZone, setHouseholdZone, thisYear, today } from './today';
+import { addDays, clockTime, dayOf, daysBetween, forgetHouseholdZone, hourMinute, householdZone, setHouseholdZone, thisYear, today } from './today';
 
 // Two zones a day apart at this instant, whatever zone the machine running the test is in.
 const NOON_UTC = new Date('2026-11-16T12:00:00Z');    // Kiritimati (UTC+14): Nov 17, 2 AM; Pago Pago (UTC-11): Nov 16, 1 AM
@@ -36,6 +36,10 @@ describe("the household's today (issue #26)", () => {
     setHouseholdZone('Pacific/Kiritimati');
     expect(thisYear(new Date('2026-12-31T12:00:00Z'))).toBe(2027);
     expect(clockTime(NOON_UTC)).toBe('2:00 AM');
+    expect(hourMinute(NOON_UTC)).toEqual({ hour: 2, minute: 0 });
+    expect(hourMinute('2026-11-16T09:59:00Z')).toEqual({ hour: 23, minute: 59 });
+    expect(dayOf('2026-11-16T09:59:00Z')).toBe('2026-11-16');
+    expect(hourMinute('2026-11-16T10:00:00Z')).toEqual({ hour: 0, minute: 0 });
   });
 
   it('drives every relative label and day in lib/format', () => {
@@ -55,6 +59,7 @@ describe("the household's today (issue #26)", () => {
     expect(localYmd('')).toBe('');
     expect(dayOf('not a time')).toBe('');
     expect(clockTime('')).toBe('');
+    expect(hourMinute('')).toEqual({ hour: NaN, minute: NaN });
     expect(dateLabelFromIso('', NOON_UTC)).toBe('');
     expect(dateLabel('', '2026-11-16')).toBe('');
   });

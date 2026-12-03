@@ -5,6 +5,7 @@ from datetime import datetime
 
 from sqlalchemy import Boolean, CheckConstraint, ForeignKey, Integer, LargeBinary, String, Text
 from sqlalchemy import false as sa_false
+from sqlalchemy import true as sa_true
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from steward.db.models import TZDateTime, utcnow
@@ -23,16 +24,20 @@ class User(DirectoryBase):
     __tablename__ = "user"
     id: Mapped[int] = mapped_column(primary_key=True)
     username: Mapped[str] = mapped_column(String(40), unique=True)  # stored lowercase
-    email: Mapped[str] = mapped_column(String(200), unique=True)    # stored lowercase
+    email: Mapped[str | None] = mapped_column(String(200), unique=True)    # stored lowercase; None: no address
     display_name: Mapped[str] = mapped_column(String(80))
     password_hash: Mapped[str] = mapped_column(String(200))
     created_at: Mapped[datetime] = mapped_column(TZDateTime, default=utcnow)
     failed_logins: Mapped[int] = mapped_column(Integer, default=0)
     locked_until: Mapped[datetime | None] = mapped_column(TZDateTime)
     is_placeholder: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())  # made by an invite, not yet joined
+    # False: joined by an invite link with a passkey (simple install project 5); nobody knows the password it holds.
+    password_set: Mapped[bool] = mapped_column(Boolean, default=True, server_default=sa_true())
     # Phase 17 spec 3.6: the person's Celebrations (default on) and Sound (default off); None until they choose.
     celebrations: Mapped[bool | None] = mapped_column(Boolean)
     sound: Mapped[bool | None] = mapped_column(Boolean)
+    # SQLite's UNIQUE lets many rows hold NULL, so only real addresses are unique; an empty one is refused.
+    __table_args__ = (CheckConstraint("email IS NULL OR email <> ''", name="ck_user_email_not_empty"),)
 
 
 class Passkey(DirectoryBase):
@@ -140,6 +145,25 @@ class PendingInvite(DirectoryBase):
     expires_at: Mapped[datetime] = mapped_column(TZDateTime)
     accepted_at: Mapped[datetime | None] = mapped_column(TZDateTime)
     __table_args__ = (CheckConstraint("role IN ('manager', 'viewer')", name="ck_pending_invite_role"),)
+
+
+class JoinLink(DirectoryBase):
+    """A one-time invite link (simple install project 5): it adds `user_id` to the book with a passkey and no
+    password. For someone new, `user_id` is reserved for the account the link will make (no row yet, so no FK); for
+    an invite again (`again`), it is the existing person's. Only the token's SHA-256 is kept; 24 hours, once."""
+    __tablename__ = "join_link"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    book_id: Mapped[int] = mapped_column(ForeignKey("book.id"), index=True)
+    role: Mapped[str] = mapped_column(String(8))
+    display_name: Mapped[str] = mapped_column(String(80))
+    user_id: Mapped[int] = mapped_column(Integer)
+    again: Mapped[bool] = mapped_column(Boolean)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_by: Mapped[int] = mapped_column(ForeignKey("user.id"))
+    created_at: Mapped[datetime] = mapped_column(TZDateTime, default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(TZDateTime)
+    used_at: Mapped[datetime | None] = mapped_column(TZDateTime)
+    __table_args__ = (CheckConstraint("role IN ('manager', 'viewer')", name="ck_join_link_role"),)
 
 
 class DirectoryEvent(DirectoryBase):

@@ -1,0 +1,12 @@
+/* The pace greens: calm at every level, never a warning colour (calm.test.ts). Task 10's machine check reuses them. */
+:root, .theme-light { --pace-4: #4E6B3B; --pace-3: #658A47; --pace-2: #86A85E; --pace-1: #86A85E; --meter-empty: #EFEBE3; }
+:root:is([data-phase="night"], [data-phase="dawn"], [data-phase="dusk"]), .theme-dark {
+  --pace-4: #8FD0A8; --pace-3: #7FBF96; --pace-2: #6FA87F; --pace-1: #6FA87F; --meter-empty: #26344F;
+}
+
+.pace-meter { display: flex; gap: 3px; }
+.pace-meter i { flex: 1; height: 6px; border-radius: 3px; background: var(--meter-empty); transition: background-color var(--dur-quick) var(--ease); }
+.pace-meter--l1 i.on { background: var(--pace-1); }
+.pace-meter--l2 i.on { background: var(--pace-2); }
+.pace-meter--l3 i.on { background: var(--pace-3); }
+.pace-meter--l4 i.on { background: var(--pace-4); }

@@ -36,3 +36,9 @@ def test_money_in_rows_are_positive_and_spending_negative():
             assert r["amount_cents"] > 0, r
         elif r["category"] != "uncategorized":
             assert r["amount_cents"] < 0, r
+
+
+def test_the_short_set_is_the_labelled_sets_first_fifty_rows():
+    from steward_gateway.evals.categorizer import DEFAULT_SET, SHORT_SET, read_set
+    assert SHORT_SET.exists() and len(read_set(SHORT_SET)) == 50
+    assert read_set(SHORT_SET) == read_set(DEFAULT_SET)[:50]

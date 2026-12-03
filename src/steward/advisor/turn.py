@@ -8,7 +8,6 @@ from __future__ import annotations
 import json
 import logging
 import secrets
-import time
 from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
@@ -144,7 +143,7 @@ class Prepared:
     asked: str = ""
     sent: str | None = None                       # the question as the gateway redacted it
     steps: list[str] = field(default_factory=list)
-    started: float = 0.0
+    started: datetime | None = None
     # call id → the manager who approved its store rows, exactly the content sent with the OK, and their ticks
     approved: dict[str, Approval] = field(default_factory=dict)
     gateway_done: dict | None = None              # the gateway's done after a cancel, when the browser went away
@@ -370,7 +369,7 @@ def _finish(env: AskEnv, prep: Prepared, final: dict, answer: str) -> Iterator[d
         parts, size = db.execute(select(func.count(), func.coalesce(func.sum(AdvisorOutgoing.bytes), 0))
                                  .where(AdvisorOutgoing.turn_id == prep.turn_id)).one()
         labels = Aliases(db, env.book, env.people(), save=False).labels()
-        ms = int((time.monotonic() - prep.started) * 1000) if prep.started else 0
+        ms = _ms_since(env, prep.started) if prep.started else 0
         cost = (final.get("cost_nd") or 0) // 10_000_000
         t = db.scalar(select(ChatTurn).where(ChatTurn.turn_id == prep.turn_id))
         t.stop, t.line, t.cost_cents, t.ms, t.ended_at = stop, line, cost, ms, now
@@ -385,8 +384,13 @@ def _finish(env: AskEnv, prep: Prepared, final: dict, answer: str) -> Iterator[d
         _retitle(env, prep)
 
 
+def _ms_since(env: AskEnv, started: datetime) -> int:
+    """Milliseconds since the turn began, on the clock the rest of the turn uses (env.now), never below 0."""
+    return max(0, int((env.now() - started).total_seconds() * 1000))
+
+
 def run_turn(env: AskEnv, prep: Prepared) -> Iterator[dict]:
-    prep.started = time.monotonic()
+    prep.started = env.now()
     yield {"type": "conversation", "id": prep.conversation_id, "note": prep.note, "turn_id": prep.turn_id}
     yield {"type": "labels", "labels": labels_for(env)}
     if env.gateway is None:
@@ -427,7 +431,7 @@ def _abandon(env: AskEnv, prep: Prepared) -> None:
                 t.steps = json.dumps(prep.steps)
                 t.cost_cents = ((prep.gateway_done or {}).get("cost_nd") or 0) // 10_000_000
                 if prep.started:
-                    t.ms = int((time.monotonic() - prep.started) * 1000)
+                    t.ms = _ms_since(env, prep.started)
             log_event(db, "warn", "chat", gateway_name.fill(LINES["dropped"]))
             db.commit()
     except Exception:  # noqa: BLE001 - nothing more can be shown to a browser that left

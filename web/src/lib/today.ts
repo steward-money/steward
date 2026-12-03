@@ -7,6 +7,7 @@
 let zone: string | undefined;
 let parts = formatter(undefined);
 let clock = clockFormatter(undefined);
+let hours = hourFormatter(undefined);
 // One instant at a time is asked again and again (a Review list asks per card), so the last answer is kept.
 let lastAt = NaN;
 let lastDay = '';
@@ -17,6 +18,9 @@ function formatter(timeZone: string | undefined): Intl.DateTimeFormat {
 function clockFormatter(timeZone: string | undefined): Intl.DateTimeFormat {
   return new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit', hourCycle: 'h12' });
 }
+function hourFormatter(timeZone: string | undefined): Intl.DateTimeFormat {
+  return new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: 'numeric', hourCycle: 'h23' });
+}
 
 /** The household's zone from /me. A name the browser doesn't know (or none) leaves the device's zone. */
 export function setHouseholdZone(next: string | null | undefined): void {
@@ -25,10 +29,12 @@ export function setHouseholdZone(next: string | null | undefined): void {
   try {
     parts = formatter(name);
     clock = clockFormatter(name);
+    hours = hourFormatter(name);
     zone = name;
   } catch {
     parts = formatter(undefined);
     clock = clockFormatter(undefined);
+    hours = hourFormatter(undefined);
     zone = undefined;
   }
   lastAt = NaN;
@@ -75,4 +81,14 @@ export function clockTime(at: Date | number | string): string {
   const t = instant(at);
   if (!Number.isFinite(t)) return '';
   return clock.format(t).replace(/\s/g, ' ');
+}
+
+/** The hour (0-23) and minute on the household's clock at an instant, beside dayOf's day; NaN for an instant that can't
+ *  be read. */
+export function hourMinute(at: Date | number | string): { hour: number; minute: number } {
+  const t = instant(at);
+  if (!Number.isFinite(t)) return { hour: NaN, minute: NaN };
+  const p: Record<string, string> = {};
+  for (const { type, value } of hours.formatToParts(t)) p[type] = value;
+  return { hour: Number(p.hour), minute: Number(p.minute) };
 }

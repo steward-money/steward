@@ -1,5 +1,5 @@
 # CI (release spec 2026-11-05, section 6): the Python suite and the claims ledger, the web app's tests, types and
-# build, every image built (never pushed), and gitleaks over the whole history with .gitleaks.toml.
+# build, every image built (never pushed), and gitleaks with .gitleaks.toml over the whole history and the built bundle.
 # Every job runs only in the public repo, steward-money/steward, so on any other copy of this repo, a private one
 # included, every job is skipped and nothing runs.
 name: ci
@@ -15,15 +15,23 @@ concurrency:
 jobs:
   python:
     if: github.repository == 'steward-money/steward'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: ">=0.9,<0.10"
+      # CI only, never an image: on arm64 sqlcipher3 has no wheel and compiles from its sdist, which needs OpenSSL's headers.
+      - name: OpenSSL headers for sqlcipher3's compile
+        if: runner.arch == 'ARM64'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libssl-dev
       - run: uv sync --frozen
       - name: Claims ledger
         run: uv run pytest tests/test_claims.py -q
@@ -48,31 +56,104 @@ jobs:
       - run: npx vitest run
       - run: npx tsc --noEmit
       - run: npm run build
+      # The release image ships web/dist, and the export scans the image with gitleaks: scan the bundle here first, so
+      # a minified false positive (0.1.2: a fact's name right after `key:`) fails the pull request, not release day.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.25"
+          cache: false
+      - name: Install gitleaks (checked against Go's checksum database)
+        run: go install github.com/zricethezav/gitleaks/v8@v8.30.1
+      - name: Scan the built bundle, with nothing waved through
+        run: |
+          : > "$RUNNER_TEMP/none.gitleaksignore"
+          gitleaks dir dist --config ../.gitleaks.toml --gitleaks-ignore-path "$RUNNER_TEMP/none.gitleaksignore" \
+            --ignore-gitleaks-allow --redact --no-banner --exit-code 1
 
   images:
     if: github.repository == 'steward-money/steward'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
+      fail-fast: false
       matrix:
         include:
-          - context: .
+          - name: steward
+            context: .
             file: Dockerfile
-          - context: deploy/proxy
+            platform: linux/amd64
+            runner: ubuntu-24.04
+          - name: proxy
+            context: deploy/proxy
             file: deploy/proxy/Dockerfile
-          - context: .
+            platform: linux/amd64
+            runner: ubuntu-24.04
+          - name: gateway
+            context: .
             file: deploy/gateway/Dockerfile
+            platform: linux/amd64
+            runner: ubuntu-24.04
+          # No build-args: a CI build has no release tag, so the manager it builds can't download anything.
+          - name: manager
+            context: .
+            file: deploy/manager/Dockerfile
+            platform: linux/amd64
+            runner: ubuntu-24.04
+          - name: steward
+            context: .
+            file: Dockerfile
+            platform: linux/arm64
+            runner: ubuntu-24.04-arm
+          - name: proxy
+            context: deploy/proxy
+            file: deploy/proxy/Dockerfile
+            platform: linux/arm64
+            runner: ubuntu-24.04-arm
+          - name: gateway
+            context: .
+            file: deploy/gateway/Dockerfile
+            platform: linux/arm64
+            runner: ubuntu-24.04-arm
+          - name: manager
+            context: .
+            file: deploy/manager/Dockerfile
+            platform: linux/arm64
+            runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          version: v0.39.1
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
-          platforms: linux/amd64
+          platforms: ${{ matrix.platform }}
           push: false
+          load: true
+          tags: steward-ci/${{ matrix.name }}:check
+      # Each image runs on the runner of its own architecture, so the check sees the real sqlcipher and torch.
+      - name: Check the image on its own platform
+        env:
+          KIND: ${{ matrix.name }}
+          TAG: steward-ci/${{ matrix.name }}:check
+        run: |
+          if [ "$KIND" = proxy ]; then
+            docker run --rm --entrypoint caddy "$TAG" version
+          else
+            docker run --rm -i -v "$PWD/tests/fixtures/cipher:/fixture:ro" --entrypoint python "$TAG" - "$KIND" < scripts/image_check.py
+          fi
+      - name: The generated project on a real Docker daemon
+        if: matrix.name == 'manager' && matrix.platform == 'linux/amd64'
+        env:
+          IMAGE: steward-ci/${{ matrix.name }}:check
+        run: |
+          docker volume create steward-ci-state
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v steward-ci-state:/state \
+            -v "$PWD/scripts:/check:ro" --tmpfs /tmp "$IMAGE" python /check/manager_compose_check.py
+          docker volume rm steward-ci-state
 
   # The GPU images are built on each person's own machine and never published (docs/guides/gpu.md). CI checks their
   # Dockerfiles without building them: a full build needs more disk than a runner has.
@@ -85,6 +166,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          version: v0.39.1
       - run: docker buildx build --check -f deploy/gateway/Dockerfile.cuda .
       - run: docker buildx build --check -f deploy/gateway/Dockerfile.rocm .
 
@@ -97,7 +180,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.25"
           cache: false

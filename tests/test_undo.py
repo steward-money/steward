@@ -174,9 +174,9 @@ def test_an_expired_undo_is_410_and_an_unknown_or_someone_elses_is_404(client, d
     t1, t2 = make_txn(db, a, D, -100, "ONE SHOP"), make_txn(db, a, D, -100, "TWO SHOP")
     late = _sort(db, t1, "home", user_id=jr.id)
     theirs = _sort(db, t2, "gifts", user_id=jr.id + 1000)
-    monkeypatch.setattr(undo_api, "now", lambda: _now() + timedelta(minutes=16))
-    assert client.post(f"/api/b/ours/undo/{late}").status_code == 410
-    monkeypatch.undo()
+    with monkeypatch.context() as m:
+        m.setattr(undo_api, "now", lambda: _now() + timedelta(minutes=16))
+        assert client.post(f"/api/b/ours/undo/{late}").status_code == 410
     for token in ("nope", "x" * 200, theirs):
         r = client.post(f"/api/b/ours/undo/{token}")
         assert (r.status_code, r.json()) == (404, {"error": NO_UNDO}), token

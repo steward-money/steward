@@ -141,16 +141,27 @@ def test_serve_turns_off_uvicorns_access_log_and_logs_through_the_quiet_handler(
     assert logging.getLogger("uvicorn.error").isEnabledFor(logging.INFO)     # "Uvicorn running on …" still shows
 
 
-def test_the_start_line_says_where_pdf_statements_are_opened():
-    """Install gate INS-11: where.resolve's line is at INFO, under the root's WARNING, so serve's handler shows it."""
+def test_the_start_line_says_where_pdf_statements_are_opened(monkeypatch):
+    """Install gate INS-11: where.resolve's line is at INFO, under the root's WARNING, so serve's handler shows it. On
+    a machine the sandbox isn't built for (spec C13) it says so."""
     from steward.services.statements import where
+    from steward_pdf import confine
+    monkeypatch.setattr(confine, "_machine", lambda: "x86_64")
     stream = io.StringIO()
     logs.configure(stream)
     walled = {"confined": True, "seccomp": 2, "walled": True, "probe": "refused", "canary": "ok"}
     assert where.resolve("auto", probe=True, check=lambda: walled) == "local"
     assert where.resolve("auto", probe=True, check=lambda: {"confined": False}) == "gateway"
-    assert stream.getvalue().splitlines() == ["INFO:     PDF statements are opened on this machine",
-                                              "INFO:     PDF statements are opened on the gateway"]
+    monkeypatch.setattr(confine, "_machine", lambda: "aarch64")     # built for arm64: its kernel is what's missing
+    assert where.resolve("auto", probe=True, check=lambda: {"confined": False}) == "gateway"
+    monkeypatch.setattr(confine, "_machine", lambda: "armv7l")
+    assert where.resolve("auto", probe=True, check=lambda: {"confined": False}) == "gateway"
+    assert stream.getvalue().splitlines() == [
+        "INFO:     PDF statements are opened on this machine",
+        "INFO:     PDF statements are opened on the gateway",
+        "INFO:     PDF statements are opened on the gateway",
+        "INFO:     PDF statements are opened on the gateway. This computer is armv7l. The PDF sandbox runs only on "
+        "x86_64 and arm64."]
 
 
 # PRIV-11: SimpleFIN's own words, as it sends them: an institution named for a person, an email address, a web address

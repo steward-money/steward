@@ -1,9 +1,12 @@
 """The built-in backup on the effective settings (guided setup spec 4.1, 4.3; release spec section 7)."""
 from datetime import time
 
+from sqlalchemy.orm import Session
+
 from steward.app_settings import AppSettings
 from steward.egress import outbound_hosts
 from steward.services import scheduled_backup as sb
+from tests.factories import make_person
 from tests.test_app_settings import BY, EMAIL
 from tests.test_scheduled_backup import LA, FakeHttp, at, stamps  # noqa: F401  (stamps is a fixture)
 
@@ -15,12 +18,15 @@ def store(books, **env):
 
 
 def test_the_watcher_reads_the_effective_time_and_ping_each_tick(books, stamps):
+    with Session(books.directory) as s:
+        make_person(s, "alex", [])     # the schedule backs up once someone has an account
     st = store(books)
     st.save("backups", {"at": "04:30", "ping_url": PING}, **BY)
     assert sb.backup_schedule(books.settings, st) == sb.BackupSchedule(time(4, 30), PING)
+    sb.write_last(books.directory, {"at": at(LA, 2026, 10, 29, 4, 30).isoformat(), "ok": True, "why": None, "ping_ok": None})
     http = FakeHttp()
-    assert sb.backup_tick(books, http, books.settings, at(LA, 2026, 10, 30, 4, 0), at(LA, 2026, 10, 29, 12, 0), st) is None
-    rec = sb.backup_tick(books, http, books.settings, at(LA, 2026, 10, 30, 4, 31), at(LA, 2026, 10, 29, 12, 0), st)
+    assert sb.backup_tick(books, http, books.settings, at(LA, 2026, 10, 30, 4, 0), st) is None
+    rec = sb.backup_tick(books, http, books.settings, at(LA, 2026, 10, 30, 4, 31), st)
     assert rec["ok"] is True and http.calls == [PING]
 
 

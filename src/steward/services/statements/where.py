@@ -8,6 +8,7 @@ import logging
 from collections.abc import Callable
 
 from steward import gateway_name
+from steward_pdf import confine
 from steward_pdf.sandbox import can_wall, confinement
 
 log = logging.getLogger(__name__)
@@ -24,5 +25,10 @@ def resolve(setting: str, *, probe: bool, check: Callable[[], dict] = confinemen
     if not probe:
         return "local"
     place = "local" if can_wall(check()) else "gateway"
-    log.info("PDF statements are opened %s", "on this machine" if place == "local" else gateway_name.fill("on {gateway}"))
+    if place == "local":
+        log.info("PDF statements are opened on this machine")
+    elif confine.machine_supported():
+        log.info("PDF statements are opened %s", gateway_name.fill("on {gateway}"))
+    else:                                               # spec C13: say why, so a machine that can't confine isn't a mystery
+        log.info("PDF statements are opened %s. %s", gateway_name.fill("on {gateway}"), confine.machine_line())
     return place

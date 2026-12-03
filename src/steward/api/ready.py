@@ -10,6 +10,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from steward.advisor.state import chat_on, gateway_state
+from steward.auth import spare_key
+from steward.api.local import on_this_machine
 from steward.db.directory_models import Book, Membership
 from steward.db.models import Account, AccountType, EventLog, ImportBatch, SimplefinLink, Transaction
 from steward.deps import BookContext, book_db, directory_db, install_household, managers_only, now, open_book, today
@@ -69,15 +71,17 @@ def ready(request: Request, origin: str | None = None, db: Session = Depends(boo
                        last_sync=link.last_sync_at if link else None, sync_failed=failed, accounts=accounts,
                        last_import=last_import, waiting=waiting, today=day, sign_in=needs_sign_in(db)),
         rows.ask_row(url=url, paired=paired, reachable=reachable, state=state, chat_on=chat,
-                     accelerator=(health or {}).get("accelerator")),
+                     accelerator=(health or {}).get("accelerator"), setup_window=settings.setup_window),
         rows.email_row(eff=eff, configured=store.email() is not None, last=store.last_mail(),
                        version=store.email_version(), today=day),
         rows.backups_row(at=store.value("backup.at"), last=read_last(app.state.books.directory),
-                         newest=rows.newest_copy(settings.backups_dir), now=at, folder=str(settings.backups_dir)),
+                         newest=rows.newest_copy(settings.backups_dir), now=at, folder=settings.backups_dir_label,
+                         inside_docker=settings.setup_window and settings.backup_dir is None),
         rows.someone_row(parents),
         rows.address_row(base_url=settings.base_url, trusted_proxies=settings.trusted_proxies,
                          scheme=request.url.scheme, origin=rows.clean_origin(origin),
-                         peer=request.client.host if request.client else ""),
+                         peer=request.client.host if request.client else "", local=on_this_machine(request), setup_window=settings.setup_window),
+        rows.spare_key_row(spare_key.shown_at(ddb), day) if settings.setup_window else
         rows.key_row(key_file=settings.key_file, key_path=settings.key_path, data_dir=settings.data_dir),
     ]
     db.rollback()

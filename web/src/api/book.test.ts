@@ -12,7 +12,7 @@ describe('resolveApiPath', () => {
   });
   it('leaves person and directory routes, and paths that already name a book, alone', () => {
     for (const p of ['/api/auth/me', '/api/auth/passkeys/1', '/api/users', '/api/users/2/reset-password', '/api/books',
-      '/api/books/mom/members', '/api/invites/accept', '/api/health', '/api/setup', '/api/setup/check', '/api/install/settings', '/api/install/gateway/pair','/api/b/ours/accounts', '/assets/x.js']) {
+      '/api/books/mom/members', '/api/invites/accept', '/api/join', '/api/join/check', '/api/join/options', '/api/health', '/api/setup', '/api/setup/check', '/api/install/settings', '/api/install/gateway/pair', '/api/password-check', '/api/spare-key', '/api/machine-check', '/api/install-health', '/api/install-health/later', '/api/b/ours/accounts', '/assets/x.js']) {
       expect(resolveApiPath(p)).toBe(p);
     }
   });

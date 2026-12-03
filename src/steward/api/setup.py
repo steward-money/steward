@@ -16,10 +16,8 @@ from steward.deps import directory_db, now
 
 router = APIRouter(prefix="/api/setup")
 USERNAME_RULE = "Use up to 40 letters, numbers, dots, dashes or underscores, starting with a letter or number."
-EMAIL_RULE = "Enter an email address."
 PASSWORD_RULE = "Enter a password."
 USERNAME_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,39}")
-EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 LIMITED = [Depends(limit("setup", SETUP))]
 
 
@@ -41,16 +39,17 @@ def check(body: dict = Depends(json_object), db: Session = Depends(directory_db)
 @router.post("", dependencies=LIMITED)
 def make_first(request: Request, response: Response, body: dict = Depends(json_object),
                db: Session = Depends(directory_db)):
-    name = text(body.get("display_name"), NAME, 80)
-    username = text(body.get("username"), USERNAME_RULE, 40).lower()
+    name = text(body.get("display_name"), NAME, 80, field="display_name")
+    username = text(body.get("username"), USERNAME_RULE, 40, field="username").lower()
     if not USERNAME_RE.fullmatch(username):
-        raise bad(USERNAME_RULE)
-    email = text(body.get("email"), EMAIL_RULE, 200).lower()
-    if not EMAIL_RE.fullmatch(email):
-        raise bad(EMAIL_RULE)
+        raise bad(USERNAME_RULE, field="username")
+    try:
+        email = users.clean_email(body.get("email"))     # optional: None makes an account with no address
+    except users.BadEmail:
+        raise bad(users.EMAIL_RULE, field="email") from None
     password = body.get("password")
     if not isinstance(password, str) or not password:
-        raise bad(PASSWORD_RULE)
+        raise bad(PASSWORD_RULE, field="password")
     t = now()
     try:
         u = setup_link.claim(db, body.get("token"), t, username=username, email=email, display_name=name,
@@ -58,7 +57,7 @@ def make_first(request: Request, response: Response, body: dict = Depends(json_o
     except (setup_link.AlreadySetUp, setup_link.LinkGone, users.UserExists) as e:
         raise _refused(e) from None
     except users.WeakPassword as e:
-        raise HTTPException(400, detail={"error": str(e)}) from None
+        raise bad(str(e), 400, "password") from None
     label = body.get("device_label") if isinstance(body.get("device_label"), str) else ""
     label = (label or request.headers.get("user-agent", ""))[:120]
     days = request.app.state.settings.session_days

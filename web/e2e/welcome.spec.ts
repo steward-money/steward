@@ -23,10 +23,15 @@ test('the first run from Welcome through an import, sorting and an extra to Plan
   const savings = await make('Savings welcome', 'savings');
   await page.goto('/');
   await expect(page).toHaveURL(/\/b\/ours\/welcome$/);
-  await expect(page.getByRole('heading', { name: 'Steward', level: 1 })).toBeVisible();
+  // The first person on this computer is shown Your spare key first (spec 8.3); Later goes on.
+  await page.getByRole('button', { name: 'Later, in Settings' }).click();
+  await expect(page.getByRole('heading', { name: 'Steward is home', level: 1 })).toBeVisible();
   await page.getByRole('button', { name: 'Set up my household' }).click();
+  await expect(page.getByRole('heading', { name: "Who's in it", level: 1 })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Step 1 of 4' })).toBeVisible();
+  await page.getByRole('button', { name: 'Skip for now' }).click();
   await expect(page.getByRole('heading', { name: 'Bring in your money', level: 1 })).toBeVisible();
-  await expect(page.getByRole('img', { name: 'Step 1 of 3' })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Step 2 of 4' })).toBeVisible();
 
   const built = bankFiles(await serverDay(page));
   await page.getByRole('link', { name: 'Import', exact: true }).click();
@@ -52,7 +57,7 @@ test('the first run from Welcome through an import, sorting and an extra to Plan
   await page.goto('/');
   await expect(page).toHaveURL(/\/b\/ours\/welcome$/);
   await expect(page.getByRole('heading', { name: 'Sort a few', level: 1 })).toBeVisible();
-  await expect(page.getByRole('img', { name: 'Step 2 of 3' })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Step 3 of 4' })).toBeVisible();
 
   // Five sorts in focus, as review.spec sorts.
   await page.getByRole('link', { name: 'Start sorting' }).click();

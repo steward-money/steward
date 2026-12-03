@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { callsTo, reply, stubFetch, wrapBook } from '../test-utils';
 import { Home } from './Home';
@@ -193,5 +193,19 @@ describe('Home (phase 11 spec)', () => {
     await ready();
     await screen.findByTestId('flow-strip');
     expect(screen.queryByTestId('since')).toBeNull();
+  });
+
+  it('shows the card for whoever looks after Steward once, in the household book only', async () => {
+    const health = { managed: true, here: true, lines: [{ key: 'update', text: 'Steward 0.3.0 is out.', action: 'window', link: null, link_text: null, can_wait: true }] };
+    const fetchMock = stubFetch({ ...ROUTES, '/api/install-health': health });
+    wrapBook(<Home />);
+    expect(await screen.findAllByText('Looking after Steward')).toHaveLength(1);
+    expect(callsTo(fetchMock, 'GET', '/api/install-health')).toHaveLength(1);
+    cleanup();
+    const other = stubFetch({ ...ROUTES, '/api/install-health': health });
+    wrapBook(<Home />, { kind: 'parent' });
+    await ready();
+    expect(screen.queryByText('Looking after Steward')).toBeNull();
+    expect(callsTo(other, 'GET', '/api/install-health')).toEqual([]);
   });
 });

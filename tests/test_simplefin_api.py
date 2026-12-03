@@ -121,7 +121,7 @@ def test_scheduler_wiring(settings, books):
     prod = settings.model_copy(update={"env": "prod", "sync_hours": 6})
     with TestClient(create_app(prod, books, mailer=FakeMailer())) as c:
         sched = c.app.state.scheduler
-        assert sched._thread.is_alive()
+        assert sched._thread.is_alive() and sched.interval_s == 60
     assert not sched._thread.is_alive()
     off = settings.model_copy(update={"env": "prod", "sync_hours": 0})
     assert create_app(off, books, mailer=FakeMailer()).state.scheduler is None

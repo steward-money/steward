@@ -40,7 +40,7 @@ def safe_send(mailer: Mailer, to: str, subject: str, body: str) -> None:
 def request_reset(db: Session, mailer: Mailer, base_url: str, username_or_email: str, now: datetime,
                   *, send: Callable[[str, str, str], None] | None = None) -> None:
     u = find_user(db, username_or_email)
-    if u is None:
+    if u is None or u.email is None:     # no address to send to: nothing is made, and the caller answers the same
         return
     token = secrets.token_urlsafe(32)
     db.add(PasswordReset(user_id=u.id, token_hash=_h(token), expires_at=now + timedelta(minutes=TTL_MINUTES)))

@@ -2,6 +2,7 @@
 32 random bytes, kept only as a SHA-256, 30 minutes, once, compared in constant time; it makes the first person, a
 manager of Ours whom nobody added (guided setup spec 1.3), and nothing once anyone exists."""
 import hashlib
+import json
 from datetime import timedelta
 
 import pytest
@@ -26,6 +27,11 @@ def test_the_link_is_32_random_bytes_kept_only_as_its_sha256(ddb):
     [row] = ddb.scalars(select(SetupLink)).all()
     assert row.token_hash == hashlib.sha256(token.encode()).hexdigest() != token
     assert row.used_at is None and row.expires_at - row.created_at == timedelta(minutes=30)
+
+
+def test_the_link_can_make_a_first_person_with_no_email(ddb, ours):
+    token = SL.issue(ddb, clock.now())
+    assert claim(ddb, token, email=None).email is None
 
 
 def test_the_first_person_is_a_manager_of_ours_that_nobody_added(ddb, ours):
@@ -155,9 +161,9 @@ def test_setup_names_a_zone_that_was_set(settings):
 def _web_const(name: str) -> str:
     from pathlib import Path
     text = (Path(__file__).resolve().parents[1] / "web/src/screens/setup/copy.ts").read_text()
-    m = _re.search(rf"^export const {name} = '((?:[^'\\]|\\.)*)';$", text, _re.M)
+    m = _re.search(rf"^export const {name} = (?:'((?:[^'\\]|\\.)*)'|\"((?:[^\"\\]|\\.)*)\");$", text, _re.M)
     assert m, name
-    return m[1].replace("\\'", "'")
+    return (m[1] if m[1] is not None else m[2]).replace("\\'", "'")
 
 
 def test_the_setup_command_is_given_as_the_install_guide_writes_it():
@@ -165,7 +171,7 @@ def test_the_setup_command_is_given_as_the_install_guide_writes_it():
     page give is the install guide's, and the server's and the web app's words are the same."""
     from pathlib import Path
     guide = (Path(__file__).resolve().parents[1] / "docs/quickstart/install.md").read_text()
-    assert SL.SETUP_COMMAND == "docker compose run --rm steward steward setup"
+    assert SL.SETUP_COMMAND == "docker compose exec steward steward setup"
     assert f"   {SL.SETUP_COMMAND}\n" in guide
     assert SL.SETUP_COMMAND in SL.LINK_GONE
     assert _web_const("SETUP_COMMAND") == SL.SETUP_COMMAND
@@ -207,6 +213,38 @@ def test_setup_with_a_key_file_it_cannot_write_says_what_to_do(settings, monkeyp
     assert r.exit_code == 1 and "Run `steward keygen`" in r.output and "/setup#" not in r.output
 
 
+def test_setup_json_prints_one_line_with_the_link_and_the_zone(settings):
+    r = runner.invoke(cli_app, ["setup", "--json"])
+    assert r.exit_code == 0, r.output
+    assert r.stdout.count("\n") == 1
+    body = json.loads(r.stdout)
+    assert set(body) == {"link", "local_link", "zone_set"} and body["zone_set"] is True
+    m = LINK.fullmatch(body["link"])
+    assert m and _hash_in_directory(settings, m[1])
+
+
+def test_setup_json_says_the_zone_is_not_set(settings, monkeypatch):
+    monkeypatch.delenv("STEWARD_TIMEZONE")
+    monkeypatch.delenv("TZ", raising=False)
+    assert json.loads(runner.invoke(cli_app, ["setup", "--json"]).stdout)["zone_set"] is False
+
+
+def test_setup_json_says_already_with_exit_3(settings):
+    assert runner.invoke(cli_app, ["init-key"]).exit_code == 0
+    assert runner.invoke(cli_app, ["migrate"]).exit_code == 0
+    assert runner.invoke(cli_app, ["create-user", "alex", "alex@example.com", "Alex", "--password", PW]).exit_code == 0
+    r = runner.invoke(cli_app, ["setup", "--json"])
+    assert r.exit_code == 3 and json.loads(r.stdout) == {"already": True} and r.stdout.count("\n") == 1
+
+
+def test_setup_json_refusals_print_their_sentence_and_no_json(settings, monkeypatch, tmp_path_factory):
+    blocker = tmp_path_factory.mktemp("ro") / "not-a-folder"
+    blocker.write_text("")
+    monkeypatch.setenv("STEWARD_KEY_FILE", str(blocker / "steward_key"))
+    r = runner.invoke(cli_app, ["setup", "--json"])
+    assert r.exit_code == 1 and "Run `steward keygen`" in r.stdout and "{" not in r.stdout
+
+
 def first(client, token, **kw):
     body = {"token": token, "username": "Casey", "display_name": "Casey", "email": "Casey@Example.com",
             "password": PW} | kw
@@ -240,16 +278,26 @@ def test_a_gone_link_is_said_plainly(client, ddb, ours):
 
 @pytest.mark.parametrize("field,value,status,error", [
     ("password", "short", 400, "Use at least 12 characters."),
+    ("password", "", 422, "Enter a password."),
     ("username", "has space", 422, "Use up to 40 letters, numbers, dots, dashes or underscores, starting with a letter or number."),
     ("username", "-dash", 422, "Use up to 40 letters, numbers, dots, dashes or underscores, starting with a letter or number."),
-    ("email", "not-an-email", 422, "Enter an email address."),
+    ("username", "", 422, "Use up to 40 letters, numbers, dots, dashes or underscores, starting with a letter or number."),
+    ("email", "not-an-email", 422, "Enter an email address, or leave this empty."),
     ("display_name", "", 422, "Enter a name of up to 80 characters."),
 ])
 def test_a_bad_field_keeps_the_link(client, ddb, ours, field, value, status, error):
     token = SL.issue(ddb, clock.now())
     r = first(client, token, **{field: value})
-    assert (r.status_code, r.json()) == (status, {"error": error})
+    assert (r.status_code, r.json()) == (status, {"error": error, "field": field})
     assert first(client, token).status_code == 200
+
+
+@pytest.mark.parametrize("email", ["", "   ", None])
+def test_the_first_person_needs_no_email(client, ddb, ours, email):
+    token = SL.issue(ddb, clock.now())
+    r = first(client, token, email=email)
+    assert r.status_code == 200 and r.json()["user"]["username"] == "casey"
+    assert client.get("/api/auth/me").json()["user"]["email"] is None
 
 
 def test_the_setup_routes_are_limited_per_device(client, ddb, ours):
@@ -258,3 +306,30 @@ def test_the_setup_routes_are_limited_per_device(client, ddb, ours):
         assert client.post("/api/setup/check", json={"token": "wrong"}).status_code == 400
     r = first(client, "wrong")
     assert r.status_code == 429 and r.json()["error"].startswith("Too many tries.")
+
+
+def _web_words() -> dict[str, str]:
+    from pathlib import Path
+    text = (Path(__file__).resolve().parents[1] / "web/src/screens/setup/copy.ts").read_text()
+    block = text.split("export const WORDS: Record<string, string> = {", 1)[1].split("\n};", 1)[0]
+    out = {}
+    for m in _re.finditer(r"^  (\w+): (?:'((?:[^'\\]|\\.)*)'|\"((?:[^\"\\]|\\.)*)\"),$", block, _re.M):
+        out[m[1]] = (m[2] if m[2] is not None else m[3]).replace("\\'", "'")
+    return out
+
+
+def test_the_restore_page_says_the_servers_words_for_each_refusal():
+    from steward.services import new_pc_restore as N
+    web = _web_words()
+    for code, words in N.WORDS.items():
+        if words == N.COULDNT:
+            assert code not in web, code      # the page falls back to COULDNT for these
+        else:
+            assert web.get(code) == words, code
+    assert set(web) <= set(N.WORDS)
+    assert _web_const("COULDNT") == N.COULDNT
+
+
+def test_the_restore_page_says_no_folder_as_the_server_does():
+    from steward.services import new_pc_restore as N
+    assert _web_const("NO_FOLDER_HAND") == N.WORDS["no_folder"]

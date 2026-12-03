@@ -21,7 +21,7 @@ You can run Steward without it. The next section shows what you give up.
 |---|---|---|---|
 | Spending, Accounts, Review, Plan, Taxes, Watching, Books, email | yes | yes | yes |
 | CSV, OFX/QFX and positions imports | yes | yes | yes |
-| Text PDF statements | yes, if this box can confine the PDF sandbox; otherwise they wait | yes, when the gateway can confine its sandbox (see Reading PDFs) | yes, when the gateway can confine its sandbox (see Reading PDFs) |
+| Text PDF statements | yes, if this box can confine the PDF sandbox (x86_64 or arm64); otherwise they wait | yes, when the gateway can confine its sandbox (x86_64 or arm64; see Reading PDFs) | yes, when the gateway can confine its sandbox (x86_64 or arm64; see Reading PDFs) |
 | Scanned PDFs, new layouts | no | no | yes |
 | Ask (Claude) | no | yes | yes |
 | Categorizing | your rules and Review | your rules and Review | the local model, then Review |
@@ -37,7 +37,23 @@ Steward sorts new rows with your rules and Review, keeps the question's first si
 
 ## On the same box, with compose
 
-1. In `.env`, add `gateway` and `ollama` to the way in that `COMPOSE_PROFILES` already names, such as `COMPOSE_PROFILES=tailscale,gateway,ollama` or, for LAN only, `COMPOSE_PROFILES=lan,gateway,ollama` (leave out `ollama` for no local model). Then uncomment `STEWARD_GATEWAY_URL=http://gateway:8430`.
+### From Steward's setup window
+
+Steward's setup window ([how to open it](setup-window.md)) can run the gateway in its own container on the same computer as Steward. It works for an install the window made, on Windows and Linux; Mac is not yet tested. On Steward's screen in the window, press Ask, then Add Ask:
+
+1. Docker downloads the gateway from ghcr.io, checked against Steward's release signature, and the gateway starts.
+2. The gateway downloads its name check from Hugging Face, once.
+3. You paste your Claude API key once. The window hands it to the gateway on standard input and keeps no copy. [S25](../CLAIMS.md#s25)
+4. The window shows a pairing code. You read it there and type it into Steward. The window never types it for you. [S25](../CLAIMS.md#s25)
+5. In Steward, turn chat on for the book.
+
+Turn Ask off and the gateway stops, and Steward's Ask row reads "Add Ask from Steward's setup window." The key, the pairing and the models stay, so turning it on again needs no key or code. It downloads the gateway again only after an update, or if Docker removed it. Remove the Claude key is a separate button, with a confirm, that takes the key out of the gateway's storage. Pasting it again is the way back.
+
+A local model is optional. With a card Docker can use (NVIDIA), the window offers Ollama in Docker, which has no way out to the internet. Without one, on Windows and Mac, it offers Ollama's own app on this computer, at `host.docker.internal:11434`. Ollama's own app, outside Docker, is the one place Steward can't cut a local model off from the internet. The gateway sends it the same things it would send a model in Docker: transaction descriptions, statement pages and redacted questions. Setup says this before you choose it. [P9](../CLAIMS.md#p9) On Linux with no card, the window sets up no model; use the steps below. Either way, the window downloads the two models and shows how far each has got, and you can stop one and start it again.
+
+### With compose by hand
+
+1. In `.env`, add `gateway` and `ollama` to the way in that `COMPOSE_PROFILES` already names, such as `COMPOSE_PROFILES=tailscale,gateway,ollama` or, for LAN only, `COMPOSE_PROFILES=lan,gateway,ollama` (leave out `ollama` for no local model; `ollama-nvidia` in its place runs Ollama on an NVIDIA GPU, see the [GPU guide](gpu.md)). Then uncomment `STEWARD_GATEWAY_URL=http://gateway:8430`.
 2. Give the gateway the key (see The Claude API key).
 3. Run `docker compose up -d`. The first start downloads the redaction model from Hugging Face, pinned to one commit. `docker compose ps` shows the gateway as healthy when it's ready. Its log then has a few warnings from the libraries it uses. One says the tokenizer has "an incorrect regex pattern" and to set `fix_mistral_regex=True`. That one is expected: the check is meant for a different family of models, and the tokenizer loads unchanged, as the redaction tests measured it. Don't set the flag; it would change how names are read.
 4. Pair it (see Pairing).
@@ -187,28 +203,28 @@ To update, go to `/opt/steward-gateway`, run `sudo git pull --ff-only` and `sudo
 
 ## The Claude API key
 
-The key lives in `gateway.env` in the gateway's config folder, never in Steward. It never passes through Steward.
+The key lives in `gateway.env` in the gateway's config folder, never in Steward. It never passes through Steward. The setup window hands it to the gateway on standard input and keeps no copy. [S25](../CLAIMS.md#s25)
 
-On a machine of its own, write it as the gateway's account, so no copy is left under yours:
+On a machine of its own, make the file for the gateway's account, then set the key with the `steward-gateway` command from step 6, which already runs as that account, so no copy is left under yours:
 
 ```
 sudo install -m 600 -o steward-gw -g steward-gw /dev/null /etc/steward-gateway/gateway.env
-sudo -u steward-gw bash -c 'umask 077; read -rsp "Paste the key: " KEY; echo; printf "ANTHROPIC_API_KEY=%s\n" "$KEY" > /etc/steward-gateway/gateway.env'
+steward-gateway set-key
 ```
 
 In compose, set it with:
 
 ```
-docker compose run --rm --no-deps gateway bash -c 'umask 077; read -rsp "Paste the key: " KEY; echo; printf "ANTHROPIC_API_KEY=%s\n" "$KEY" > /etc/steward-gateway/gateway.env'
+docker compose run --rm --no-deps gateway steward-gateway set-key
 ```
 
 It asks for the key so the key never lands in shell history. From a script, or over SSH with no terminal, give the key on standard input instead, from a file that holds only the key or from a password manager's command line through a pipe:
 
 ```
-docker compose run --rm --no-deps -T gateway bash -c 'umask 077; read -r KEY; printf "ANTHROPIC_API_KEY=%s\n" "$KEY" > /etc/steward-gateway/gateway.env' < key.txt
+docker compose run --rm --no-deps -T gateway steward-gateway set-key < key.txt
 ```
 
-Then delete `key.txt`. Either way the key never appears on a command line.
+Then delete `key.txt`. Either way the key never appears on a command line. A running gateway reads the key on each request, so it needs no restart.
 
 Set a monthly spend limit for the key in the Anthropic console, then run:
 
@@ -240,6 +256,8 @@ Pull the Ollama models you want, for example `ollama pull qwen3.5:9b-q4_K_M`. On
 `docker compose exec gateway steward-gateway pdf-check` tells you whether the gateway opens statement PDFs. On a machine of its own, run `steward-gateway pdf-check`.
 
 On the machine this was tried on, it does: the gateway's container confines its PDF sandbox under Docker's default settings. If yours doesn't, text PDFs wait in Steward until the release's security review settles the narrowest setting that lets the sandbox work. Don't loosen the container's seccomp profile to get around it.
+
+The sandbox is built for x86_64 and 64-bit ARM (arm64). On arm64 Linux it is tested in CI on a real arm64 kernel. Under Docker Desktop, on a Mac with Apple silicon or a Windows laptop with an ARM processor, it depends on the Linux kernel Docker runs: it needs seccomp filters and Landlock (Linux 5.13 or newer, with Landlock switched on). Neither has been tried on such a computer yet. `pdf-check` tells you which of the two is missing. On a 32-bit ARM system, PDFs wait until you pair a gateway on a computer that can open them.
 
 ## Advanced: Claude Code
 

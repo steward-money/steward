@@ -2,6 +2,7 @@ import { Suspense, useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useHome } from '../api/home';
 import { useAccounts, useBusiness } from '../api/hooks';
+import { useIsHousehold } from '../book/BookContext';
 import { JOINED_BOOK, TRY_AGAIN } from '../lib/copy';
 import { lazyScreen } from '../lib/lazyScreen';
 import { Button } from '../ui/Button';
@@ -9,6 +10,7 @@ import { Notice } from '../ui/Notice';
 import { AccountGroups } from './home/AccountGroups';
 import { HomeTree } from './home/lazyMoments';
 import { GatewayOffLine } from './home/GatewayOffLine';
+import { InstallHealth } from './home/InstallHealth';
 import { ForYou } from './home/ForYou';
 import { Signs } from './home/Signs';
 import { useHomeVisit } from './home/useHomeVisit';
@@ -29,6 +31,7 @@ export const preloadHomeParts = () => Promise.all([MonthStrip.preload(), HomeSin
  *  the signs and For you land (issue #24). */
 export function Home() {
   const joined = (useLocation().state as { joined?: string } | null)?.joined;
+  const household = useIsHousehold();
   const home = useHome();
   const accounts = useAccounts();
   const ready = home.isSuccess && accounts.isSuccess;
@@ -64,6 +67,7 @@ export function Home() {
       {live && <Signs signs={data.signs} month={data.month} business={business.data} businessFailed={business.isError} />}
       {live && data.flow.months.length > 0 && <Suspense fallback={<StripRoom />}><MonthStrip months={data.flow.months} asOf={data.as_of} /></Suspense>}
       {data && <ForYou data={data} ready={ready} />}
+      {household && <InstallHealth />}
       {data?.since && <Suspense fallback={<SinceRoom since={data.since} asOf={data.as_of} />}><HomeSince since={data.since} asOf={data.as_of} /></Suspense>}
       {data && <AccountGroups accounts={accounts.data?.accounts} />}
       {ready && data && <Suspense fallback={null}><HomeTree asOf={data.as_of} /></Suspense>}

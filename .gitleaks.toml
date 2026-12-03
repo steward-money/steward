@@ -10,13 +10,13 @@
 # licensed, Copyright (c) 2019 Zachary Rice; the rules below are its work. To update: copy the new version's rules
 # over everything below the marker line, keep this header and the allowlists, and run the secret-scan tests.
 #
-# The two allowlists are ours. The first, global: one regex for each known test dummy that gitleaks reports. The
-# second, for generic-api-key alone: a profile field key in the shape Vite minifies it to in the web bundle
-# (key:"jr.k401_pct_bp"; JR's ruling, Nov 10). regexTarget = "match": a regex is tried on the text a rule matched,
-# never on the whole line, and each is anchored (^...$) to exactly that text, so another secret on the same line is
-# still reported. The tests check that every regex is anchored and matches its dummy or a field key in web/src, and
-# (with the real gitleaks) that each is still needed and that a real-looking secret beside each is still caught.
-# Never add `paths` or `stopwords` here: nothing is waved through unread.
+# The one allowlist is ours, global: one regex for each known test dummy that gitleaks reports. regexTarget =
+# "match": a regex is tried on the text a rule matched, never on the whole line, and each is anchored (^...$) to
+# exactly that text, so another secret on the same line is still reported. The tests check that every regex is
+# anchored and matches its dummy, and (with the real gitleaks) that each is still needed and that a real-looking
+# secret beside each is still caught. The web app gets no entry: it never writes a fact name right after `key:`
+# (web/src/api/facts.ts), and CI scans its built bundle with this file. Never add `paths` or `stopwords` here:
+# nothing is waved through unread.
 title = "Steward export"
 minVersion = "v8.25.0"
 
@@ -26,17 +26,8 @@ regexTarget = "match"
 regexes = [
   '''^x-api-key': 'abcDEF1234567890'$''',                # tests/gateway/test_logs.py, a fake header
   '''^key: STEWARD_LIVE_ANTHROPIC=1 $''',                # tests/gateway/test_live_smoke.py, a docstring command line
-  '''^key: 'jr\.k401_pct_bp'$''',                        # a fact key: web/src/screens/profile/*
   '''^key": "jr\.k401_pct_bp"$''',                       # a fact key: tests/test_facts_api.py
   '''^key": "jr\.payroll_k401_cents"$''',                # a fact key: tests/test_next_dollar_api.py
-]
-
-[[allowlists]]
-description = "Profile field keys as the web bundle has them, minified"
-targetRules = ["generic-api-key"]
-regexTarget = "match"
-regexes = [
-  '''^key:"(?:jr|spouse)\.[a-z0-9_]+"$''',               # { key: 'jr.k401_pct_bp' } in web/src/screens/profile/*
 ]
 
 # ---- The default rules of gitleaks v8.30.1, unchanged from here on ----

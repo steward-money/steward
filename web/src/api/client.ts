@@ -1,22 +1,10 @@
+import { noteReached } from '../lib/lastSeen';
 import { resolveApiPath } from './book';
+import { ApiError, isAbort } from '../lib/apiErrors';
+
+export { ApiError, isAbort };
 
 export const NETWORK_MESSAGE = "Steward couldn't reach your home server. Check that this device is on your home network or Tailscale.";
-
-export class ApiError extends Error {
-  status: number;
-  /** The parsed JSON error body, when there was one: spec 8's 503 carries `last_saved`, a 409 carries `setup`. */
-  body: unknown;
-  constructor(status: number, message: string, body: unknown = null) {
-    super(message);
-    this.status = status;
-    this.body = body;
-  }
-}
-
-/** True for the rejection of a request whose AbortSignal fired: a superseded request, never an error to show. */
-export function isAbort(e: unknown): boolean {
-  return typeof e === 'object' && e !== null && (e as { name?: unknown }).name === 'AbortError';
-}
 
 let onUnauthorized: (() => void) | null = null;
 export function setUnauthorizedHandler(fn: (() => void) | null) {
@@ -44,6 +32,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (init.signal?.aborted || isAbort(e)) throw e;
     throw new ApiError(0, NETWORK_MESSAGE);
   }
+  if (res.status < 500) noteReached();     // a 5xx can be the proxy answering for a Steward that's down
   if (res.status === 401 && !path.startsWith('/api/auth/')) onUnauthorized?.();
   if (!res.ok) {
     let message = `Something went wrong (${res.status}).`;

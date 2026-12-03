@@ -13,6 +13,7 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from steward import clock
+from steward.auth import setup_link
 from steward.db.directory_models import DirectoryMeta
 from steward.db.engine import WRITE
 from steward.inventory.present import log_safe
@@ -104,14 +105,16 @@ def ping(http, url: str, ok: bool) -> bool:
     return good
 
 
-def backup_tick(books, http, settings: Settings, now: datetime, started: datetime,
+def backup_tick(books, http, settings: Settings, now: datetime,
                 store: "AppSettings | None" = None) -> BackupRecord | None:
     sched = backup_schedule(settings, store)
     if sched.at is None:
         return None
+    if not setup_link.has_people_in(books.directory):
+        return None     # backup_all would make no copy of an install with no account; the first comes with the first account
     last = read_last(books.directory)
-    since = datetime.fromisoformat(last["at"]) if last else started
-    if not due(now, sched.at, clock.household_tz(), since):
+    # No valid record: a new install, or one that never made a copy, is due now.
+    if last and not due(now, sched.at, clock.household_tz(), datetime.fromisoformat(last["at"])):
         return None
     why: str | None = None
     written: list = []
@@ -119,6 +122,8 @@ def backup_tick(books, http, settings: Settings, now: datetime, started: datetim
         written, skipped = backup.backup_all(books, settings.backups_dir.resolve())
         if skipped:
             why = WHY_SKIPPED
+    except backup.NothingToBackUp:
+        return None     # the last account went since the check above: no copy, and nothing to record
     except ValueError:
         why = WHY_FOLDER
     except OSError:

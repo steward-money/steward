@@ -28,6 +28,7 @@ from steward.services.statements.client import AWAY, remote_state, statement_fea
 from steward.services.statements.copy import BUSY, HELD
 from steward.services.statements.propose import Proposal, propose, read_all
 from steward.services.statements.rules import Reading
+from steward_pdf import confine
 from steward_pdf.sandbox import run_extract, run_render
 from steward.services.statements.stage import SCAN_MARK, is_scanning
 
@@ -231,13 +232,24 @@ class StatementReader:
 
     def remote_state(self) -> str:
         """For the listing: from the last health the advisor monitor has, never a network call. In gateway mode it's
-        about opening PDFs: a gateway that lists statement features but not extract is old (P63)."""
+        about opening PDFs: a gateway that lists statement features but not extract is old (P63), unless it says it
+        can't open PDFs on its computer (spec C13: its kernel can't confine the reader): that's no_pdf, which no update fixes."""
         health = self.peek()
         if self.place == "local":
             return remote_state(self.client, health)
         state = remote_state(self.client, health, "extract")
+        if state != "unpaired" and isinstance(health, dict) and health.get("opens_pdfs") is False:
+            return "no_pdf"
         feats = statement_features(health)
         return "old" if state == "waiting" and feats is not None and "extract" not in feats else state
+
+    def reads_pdfs(self) -> bool:
+        """Whether a PDF statement can be read: here, where the sandbox runs on this machine (a forced local on any
+        other has the child refuse every PDF), or by a paired gateway that answers or is only away for now. From
+        confine's machine check and the last health the monitor holds, never a child and never a network call."""
+        if self.place == "local":
+            return confine.machine_supported()
+        return self.remote_state() in ("answering", "waiting")
 
     def needs_model(self, scanning: bool) -> bool:
         """Install gate INS-12: a read file waiting for its layout (or a scan for its pages) waits on a local model the

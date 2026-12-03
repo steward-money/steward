@@ -26,6 +26,7 @@ const NEEDNT: Record<string, string> = {
   '/src/screens/import/Look.tsx': 'Done closes it; nothing is saved before',
   '/src/screens/Transactions.tsx': "its sheet's forms are TxnDetail's and NoteForm's, which tell it",
   '/src/screens/settings/Members.tsx': 'Reset password closes on save',
+  '/src/screens/settings/JoinSheet.tsx': 'each stage moves on or closes; the one box that stays is the invite link, which is read-only',
   '/src/screens/sameaccount/MergeInto.tsx': 'radio buttons only; the merge closes it',
   '/src/screens/Design.tsx': 'the design page shows a sample; it saves nothing',
   '/src/screens/care/ScenarioSheet.tsx': 'closes on save',
@@ -39,6 +40,7 @@ const NEEDNT: Record<string, string> = {
   '/src/screens/reimburse/SettleSheet.tsx': 'closes on settle',
   '/src/screens/ready/PairForm.tsx': 'empties its code box on success, so nothing differs from the start',
   '/src/screens/spending/setasides/SetAsideForm.tsx': 'the edit sheet closes on save',
+  '/src/screens/sparekey/SpareKeyPanel.tsx': 'the password sheet closes, and its box empties, when the key shows',
 };
 
 function sheetForms(sources: Record<string, string>): string[] {

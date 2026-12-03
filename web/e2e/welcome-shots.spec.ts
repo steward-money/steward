@@ -16,12 +16,12 @@ const BY_TASK: Record<string, string[]> = { '6': ['help', 'you-menu'], '7': ['he
   bundle: ['you-menu', 'invite-send-yourself', 'add-book'] };
 const FRESH = ['hello', 'money', 'sort', 'extras'];
 const FRESH_AT: Record<string, [string, string]> = {
-  hello: ['/b/ours/welcome', 'Steward'], money: ['/b/ours/welcome?step=money', 'Bring in your money'],
+  hello: ['/b/ours/welcome', 'Steward is home'], money: ['/b/ours/welcome?step=money', 'Bring in your money'],
   sort: ['/b/ours/welcome?step=sort', 'Sort a few'], extras: ['/b/ours/welcome?step=extras', 'A few extras'],
 };
 // Task 7: alex's welcome is seen, so the first run is opened as a replay (?again=1).
 const FIRST_RUN: Record<string, [string, string]> = {
-  hello: ['/b/ours/welcome?again=1', 'Steward'], money: ['/b/ours/welcome?step=money&again=1', 'Bring in your money'], sort: ['/b/ours/welcome?step=sort&again=1', 'Sort a few'],
+  hello: ['/b/ours/welcome?again=1', 'Steward is home'], money: ['/b/ours/welcome?step=money&again=1', 'Bring in your money'], sort: ['/b/ours/welcome?step=sort&again=1', 'Sort a few'],
   extras: ['/b/ours/welcome?step=extras&again=1', 'A few extras'], planted: ['/b/ours/welcome?step=planted&again=1', 'Planted.'],
 };
 

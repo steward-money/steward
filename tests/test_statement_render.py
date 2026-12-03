@@ -30,6 +30,7 @@ def test_a_page_renders_greyscale_within_the_bounds():
     assert img.mode == "L" and max(img.size) <= S.MAX_PX and img.size == (out["width_px"], out["height_px"])
 
 
+@pytest.mark.confined_child
 def test_the_child_renders_what_the_parent_would():
     data = pdf("boa_checking")[0]
     r = S.run_render(data, 1)
@@ -43,6 +44,7 @@ def test_a_page_the_file_doesnt_have_is_unreadable(n):
     assert e.value.key == "unreadable"
 
 
+@pytest.mark.confined_child
 def test_a_password_pdf_wont_render():
     assert S.run_render(pdf("boa_checking", "password")[0], 1).error == "password"
 
@@ -151,6 +153,7 @@ def test_only_the_checked_values_go_on():
     assert r == S.Rendered(_png((7, 9)), 7, 9, None)
 
 
+@pytest.mark.confined_child
 @pytest.mark.parametrize("sid", BANK_CARD)
 def test_the_real_child_renders_every_page_of_the_scanned_set(sid):
     """pypdfium2's greyscale render, saved by PIL, is the 8-bit greyscale PNG the parent insists on."""

@@ -30,7 +30,7 @@ const PROFILE_SECTIONS = [
 ] as const;
 
 const HOUSEHOLD_SETTINGS = [
-  ['ready', 'Get Steward ready'], ['members', 'Book members'], ['book', 'This book'], ['books', 'Books'],
+  ['ready', 'Get Steward ready'], ['setup-window', "Open Steward's setup window"], ['spare-key', 'Spare key'], ['members', 'Book members'], ['book', 'This book'], ['books', 'Books'],
   ['banks', 'Banks and accounts'], ['import', 'Import'], ['rules', 'Category rules'], ['business', 'Business type'],
   ['chat', 'Chat'], ['log', 'Log'], ['export', /^Export/],
 ] as const;
@@ -42,7 +42,9 @@ export const SCREENS: Screen[] = [
   signedOut('forgot', '/forgot', 'Forgot your password?'),
   signedOut('reset', '/reset', 'Change password'),
   signedOut('design', '/design', 'Design'),
-  signedOut('setup', '/setup', 'Set up Steward'),
+  signedOut('setup', '/setup', 'Your account'),
+  // An invite link with no token (or a spent one) shows its no-longer-good state; the token rides in the fragment.
+  signedOut('join', '/join', 'Steward'),
   // An invitation link sits behind sign-in (routes.tsx); a made-up token shows its no-longer-good state.
   demo('invite', '/invite', '/invite?token=not-a-real-invite', 'Invitation'),
 
@@ -99,7 +101,9 @@ export const SCREENS: Screen[] = [
   demo('parent-settings-known', `${B}/settings/:section/:step`, `${PARENT}/settings/watching/known`, /^Known payees/),
 
   // The first run's welcome, on the empty household, asked for again (alex has seen it).
-  { name: 'welcome', route: `${B}/welcome`, url: `${OURS}/welcome?again=1`, server: 'empty', signedIn: true, heading: 'Steward' },
+  { name: 'welcome', route: `${B}/welcome`, url: `${OURS}/welcome?again=1`, server: 'empty', signedIn: true, heading: 'Steward is home' },
+  // The same, on its first step. The axe check opens at localhost, where the spare key can be saved.
+  { name: 'welcome-key', route: `${B}/welcome`, url: `${OURS}/welcome?step=key&again=1`, server: 'empty', signedIn: true, heading: 'Your spare key' },
 ];
 
 /** Routes that only send the browser on to another address, which has its own screen above. The routes test checks

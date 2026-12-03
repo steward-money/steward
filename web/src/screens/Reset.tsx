@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, ApiError, json } from '../api/client';
-import { CHANGE_PASSWORD, CHOOSE_PASSWORD, FORGOT, INVITE_LEDE, NEW_PASSWORD, PASSWORD_CHANGED, RESET_LEDE, RESET_NO_LINK, SIGN_IN } from '../lib/copy';
+import { fieldError } from '../lib/formErrors';
+import { CHANGE_PASSWORD, CHOOSE_PASSWORD, FORGOT, INVITE_LEDE, NEW_PASSWORD, NEW_PASSWORD_AGAIN, PASSWORD_CHANGED, RESET_LEDE, RESET_NO_LINK, SIGN_IN } from '../lib/copy';
 import { Button } from '../ui/Button';
-import { Field } from '../ui/Field';
+import { NewPassword, newPasswordProblem } from '../ui/NewPassword';
 import { Notice } from '../ui/Notice';
 import { AuthPanel } from './AuthPanel';
 
@@ -17,6 +18,8 @@ export default function Reset() {
   const heading = invite ? CHOOSE_PASSWORD : CHANGE_PASSWORD;
   const lede = invite ? INVITE_LEDE : RESET_LEDE;
   const [password, setPassword] = useState('');
+  const [again, setAgain] = useState('');
+  const [fieldMsg, setFieldMsg] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState('');
@@ -24,13 +27,16 @@ export default function Reset() {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (newPasswordProblem(password, again)) return;
     setBusy(true);
     setError('');
+    setFieldMsg(undefined);
     try {
       await api('/api/auth/reset', json({ token, password }));
       setDone(true);
     } catch (err) {
       if (err instanceof ApiError && (err.body as { gone?: unknown } | null)?.gone === true) setGone(err.message);
+      else if (fieldError(err, 'password')) setFieldMsg(fieldError(err, 'password'));
       else setError(err instanceof ApiError ? err.message : "That didn't finish. Try again.");
     }
     setBusy(false);
@@ -55,9 +61,8 @@ export default function Reset() {
   return (
     <AuthPanel heading={heading} lede={lede}>
       <form onSubmit={submit}>
-        <Field label={NEW_PASSWORD}>
-          <input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-        </Field>
+        <NewPassword value={password} again={again} error={fieldMsg} label={NEW_PASSWORD} againLabel={NEW_PASSWORD_AGAIN}
+          onChange={(v) => { setPassword(v); setFieldMsg(undefined); }} onAgainChange={setAgain} />
         {error && <Notice tone="error">{error}</Notice>}
         <Button type="submit" className="btn--block" busy={busy}>{heading}</Button>
       </form>

@@ -24,7 +24,7 @@ from steward.db.directory_models import Book, SetupLink, User
 TTL_MINUTES = 30
 MAX_TOKEN = 128
 FIRST_BOOK = "ours"
-SETUP_COMMAND = "docker compose run --rm steward steward setup"   # as docs/quickstart/install.md gives it (issue #20)
+SETUP_COMMAND = "docker compose exec steward steward setup"   # as docs/quickstart/install.md gives it (issue #20)
 LINK_GONE = f"This link has expired or was already used. Run {SETUP_COMMAND} again for a new one."
 ALREADY = "Steward is already set up. Sign in."
 ZONE_NOT_SET = "Time zone: not set yet. You'll choose it on the welcome screen."
@@ -81,8 +81,8 @@ def check(db: Session, token: object, now: datetime) -> None:
         raise LinkGone()
 
 
-def claim(db: Session, token: object, now: datetime, *, username: str, email: str, display_name: str,
-          password: str) -> User:
+def claim(db: Session, token: object, now: datetime, *, username: str, email: str | None,
+          display_name: str, password: str) -> User:
     """Use the link: the first person, a manager of Ours, made in the same transaction that marks the link used. A
     weak password rolls both back, so it never burns the link."""
     if has_people(db):

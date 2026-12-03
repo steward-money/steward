@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 
 from steward_boundary.pairing import normalize
 from steward_gateway.config import GatewayConfig
-from steward_gateway.secrets import read_private, write_private
+from steward_gateway.secrets import SecretFileError, read_private, write_private
 
 WINDOW_S = 600
 TRIES = 5
@@ -52,3 +52,12 @@ def claim(cfg: GatewayConfig, code: str, now: datetime) -> str:
     write_private(cfg.token_path, token)
     os.remove(cfg.pending_pair_path)
     return token
+
+
+def waiting(cfg: GatewayConfig, now: datetime) -> bool:
+    """A pairing is armed and hasn't expired. A missing or bad file is no."""
+    try:
+        raw = read_private(cfg.pending_pair_path)
+        return raw is not None and now < datetime.fromisoformat(json.loads(raw)["expires"])
+    except (OSError, ValueError, KeyError, TypeError, SecretFileError):
+        return False

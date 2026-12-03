@@ -105,7 +105,9 @@ const usually = (d: HomeData) => d.flow.payday && <p className="verdict__payday 
 /** The usual payday's line, or the payday moment in its place for the day the pay landed. */
 function Payday({ data }: { data: HomeData }) {
   const [pay] = useState(() => paydayMoment(currentBook() ?? '', data.as_of, (data.flow.payday_came ?? null) !== null));
-  if (pay) return <Suspense fallback={null}><PaydayMoment fresh={pay === 'fresh'} /></Suspense>;
+  // The room holds the line's place while its part loads, so For you and everything under it never move (#24).
+  const room = <p className="verdict__payday verdict__payday-room" aria-hidden="true" data-testid="payday-room">&nbsp;</p>;
+  if (pay) return <Suspense fallback={room}><PaydayMoment fresh={pay === 'fresh'} /></Suspense>;
   return usually(data) || null;
 }
 

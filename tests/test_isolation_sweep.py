@@ -19,12 +19,19 @@ TOP_LEVEL = {
     "/api/auth/sessions/{sid}", "/api/auth/password", "/api/auth/forgot", "/api/auth/reset",
     "/api/auth/passkeys", "/api/auth/passkeys/{pid}", "/api/auth/passkeys/register/options",
     "/api/auth/passkeys/register/verify", "/api/auth/passkeys/login/options", "/api/auth/passkeys/login/verify",
+    "/api/auth/passkeys/here",           # project 5: no sign-in; whether passkeys bind at this address
     "/api/users", "/api/users/{uid}/reset-password", "/api/books",
     "/api/invites/accept", "/api/setup", "/api/setup/check",
+    "/api/setup/restore", "/api/setup/restore/look",   # 3c: no sign-in; the setup link, on this machine, nobody yet
+    "/api/join", "/api/join/check", "/api/join/options",   # project 5: no sign-in; an invite link, at the tailnet only
     "/api/install/settings", "/api/install/settings/email", "/api/install/settings/backups",
     "/api/install/settings/general", "/api/install/email/test", "/api/install/gateway/pair",
     "/api/books/sample", "/api/books/sample/restore",
     "/api/csp-report",                   # issue #14: no book, no sign-in; it only writes a scrubbed log line
+    "/api/password-check",               # spec 7.4: no book, no sign-in (setup and reset need it); answers one bool
+    "/api/machine-check",                # the "This computer" card: the household's managers only (install_manager)
+    "/api/spare-key",                    # spec 8.3: the household's managers only (install_manager), on this machine
+    "/api/install-health", "/api/install-health/later",   # the card on Home: the household's managers only
 }
 
 
@@ -214,7 +221,14 @@ INSTALL_WIDE = [
     ("POST", "/api/install/email/test", {}),
     ("POST", "/api/install/gateway/pair", {"code": "ABCDEF"}),
     ("POST", "/api/books/sample", None),   # a Sample's maker must be an install manager (plan D1)
+    ("GET", "/api/machine-check", None),
+    ("GET", "/api/spare-key", None),
+    ("POST", "/api/spare-key", {"password": "pw-one-two-3", "confirm": True}),
+    ("GET", "/api/install-health", None),
+    ("PUT", "/api/install-health/later", {"key": "age", "later": True}),
 ]
+# The spare key answers only on the computer Steward runs on (api/local.py), so the sweep asks it there.
+ON_THIS_MACHINE = {"/api/spare-key": {"Host": "localhost"}}
 
 
 def test_every_install_wide_route_is_in_the_table_and_guarded(app):
@@ -237,11 +251,12 @@ def test_a_manager_of_a_legacy_second_household_book_gets_404_on_every_install_w
     make_person(ddb, "older_boss", [(older.id, "manager")])
     make_person(ddb, "ours_boss", [(ours.id, "manager")])
     for method, path, body in INSTALL_WIDE:
-        login(sweeper, "older_boss")
-        r = sweeper.request(method, fill(path, older.slug), json=body)
+        here = ON_THIS_MACHINE.get(path)
+        login(sweeper, "older_boss", headers=here)     # a session made there signs in only there
+        r = sweeper.request(method, fill(path, older.slug), json=body, headers=here)
         assert r.status_code == 404, (method, path, r.status_code, r.text)
-        login(sweeper, "ours_boss")
-        r = sweeper.request(method, fill(path, ours.slug), json=body)
+        login(sweeper, "ours_boss", headers=here)
+        r = sweeper.request(method, fill(path, ours.slug), json=body, headers=here)
         assert r.status_code not in (404, 500), (method, path, r.status_code, r.text)   # 409 or 503 without email or a gateway
 
 

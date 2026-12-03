@@ -1,7 +1,7 @@
 """The gateway's start-up checks (PR 13b). A GPU image (STEWARD_GATEWAY_GPU set) needs its vendor's license accepted
 before anything else and says plainly when it sees no GPU; a gateway without STEWARD_GATEWAY_GPU (the CPU image, the
 systemd one) skips both. Every gateway with network = "compose", the CPU image included, refuses to serve when two
-gateways answer as "gateway", so whichever of two starts second stops."""
+gateways answer as "gateway", or two Ollamas as "ollama", so whichever of two starts second stops."""
 from __future__ import annotations
 
 import socket
@@ -15,6 +15,8 @@ OLLAMA_SERVICES = {"nvidia": "ollama-nvidia", "amd": "ollama-amd"}     # deploy/
 BAD_IMAGE ="STEWARD_GATEWAY_GPU must be nvidia or amd."
 TWO_GATEWAYS = ('Two gateways answer as "gateway" on this compose network. Use one of gateway, gateway-nvidia and '
                 "gateway-amd in COMPOSE_PROFILES.")
+TWO_OLLAMAS = ('Two Ollamas answer as "ollama" on this compose network. Use one of ollama and ollama-nvidia in '
+               "COMPOSE_PROFILES.")
 NO_GPU = {
     "nvidia": ("This gateway image is for an NVIDIA GPU, but torch can't see one, so redaction runs on the CPU. Check "
                "the host's driver and the NVIDIA Container Toolkit (docs/guides/gpu.md, \"NVIDIA\")."),
@@ -74,16 +76,20 @@ def no_gpu_line(environ: Mapping[str, str], available: Callable[[], str]) -> str
     return NO_GPU[image]
 
 
-def two_gateways(resolve: Callable | None = None) -> bool:
-    """More than one distinct address under the name "gateway" in one address family (a gateway with both an A and an
-    AAAA record is still one gateway). A failed lookup is False. serve asks it for every gateway in compose mode, CPU
-    or GPU, and never outside compose."""
+def two_answer(name: str, port: int, resolve: Callable | None = None) -> bool:
+    """More than one distinct address under `name` in one address family (a service with both an A and an AAAA record
+    is still one service). A failed lookup is False, so a service that isn't up yet doesn't count. serve asks it in
+    compose mode only, for "gateway" (CPU or GPU image) and for "ollama"."""
     resolve = resolve or socket.getaddrinfo
     try:
-        found = resolve("gateway", 8430)
+        found = resolve(name, port)
     except OSError:
         return False
     by_family: dict[int, set[str]] = {}
     for family, _type, _proto, _canon, sockaddr in found:
         by_family.setdefault(family, set()).add(sockaddr[0])
     return any(len(addresses) > 1 for addresses in by_family.values())
+
+
+def two_gateways(resolve: Callable | None = None) -> bool:
+    return two_answer("gateway", 8430, resolve)

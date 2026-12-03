@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { api, del, json, put } from '../../api/client';
+import type { MachineCheckData } from '../../ui/machineCheck/contract';
 
 export type Status = 'done' | 'needs' | 'optional';
 export type BootLine = { name: string; line: string; running: string | null; note: string | null; where: 'steward' | 'gateway' };
@@ -16,7 +17,8 @@ export type InstallSettings = {
 
 export const useReady = () => useQuery({ queryKey: ['ready'], refetchOnWindowFocus: true,
   queryFn: () => api<Ready>(`/api/ready?origin=${encodeURIComponent(window.location.origin)}`) });
-export const useInstallSettings = () => useQuery({ queryKey: ['install', 'settings'], queryFn: () => api<InstallSettings>('/api/install/settings') });
+export const useMachineCheck = () => useQuery({ queryKey: ['machine-check'], queryFn: () => api<MachineCheckData>('/api/machine-check') });
+export const useInstallSettings =() => useQuery({ queryKey: ['install', 'settings'], queryFn: () => api<InstallSettings>('/api/install/settings') });
 export const saveEmail = (b: { host: string; port: number; user: string; from: string; password?: string }) => api<InstallSettings>('/api/install/settings/email', put(b));
 export const removeEmail = () => api<InstallSettings>('/api/install/settings/email', del());
 export const saveBackups = (b: { at?: string | null; ping_url?: string | null }) => api<InstallSettings>('/api/install/settings/backups', put(b));

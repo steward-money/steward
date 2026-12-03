@@ -16,6 +16,7 @@ from steward.services import backup as bk
 from steward.services import scheduled_backup as sb
 from steward.services.scheduled_backup import BackupSchedule, backup_schedule
 from steward.settings import BACKUP_AT_RULE, PING_URL_RULE, Settings
+from tests.factories import make_person
 
 PING_ID = "f3b1c2d4-9e8a-4b7c-a6d5-0e1f2a3b4c5d"
 PING = f"https://hc-ping.example/{PING_ID}"
@@ -127,9 +128,22 @@ def stamps(monkeypatch):
     monkeypatch.setattr(bk, "_stamp", lambda: f"20261030-0300{next(n):02d}")
 
 
-def run(books, http, *, when=at(LA, 2026, 10, 30, 3, 0), started=at(LA, 2026, 10, 29, 12, 0), **update):
+@pytest.fixture
+def nobody():
+    """Ask for this to keep the books as they start: with no account."""
+
+
+@pytest.fixture(autouse=True)
+def an_account(request, books):
+    """The schedule backs up once someone has an account; these tests are about the schedule, so alex has one."""
+    if "nobody" not in request.fixturenames:
+        with Session(books.directory) as s:
+            make_person(s, "alex", [])
+
+
+def run(books, http, *, when=at(LA, 2026, 10, 30, 3, 0), **update):
     s = books.settings.model_copy(update={"backup_at": "03:00", "backup_ping_url": "", **update})
-    return sb.backup_tick(books, http, s, when, started)
+    return sb.backup_tick(books, http, s, when)
 
 
 def test_a_due_tick_backs_up_records_and_pings(books, stamps):
@@ -189,12 +203,19 @@ def test_the_scheduled_backup_never_holds_the_key(books, stamps):
     assert not list(books.settings.data_dir.glob("steward-directory-*.db"))
 
 
-def test_a_broken_record_reads_as_none_and_the_start_time_counts(books, stamps):
+def test_with_no_backup_on_record_the_first_tick_backs_up_at_once(books, stamps):     # spec 8.4, Fix 2
+    assert sb.read_last(books.directory) is None
+    rec = run(books, FakeHttp(), when=at(LA, 2026, 10, 30, 9, 15))     # started after today's 03:00
+    assert rec["ok"] is True and sb.read_last(books.directory) == rec
+
+
+def test_a_broken_record_reads_as_none_and_backs_up_at_once(books, stamps):
     with Session(books.directory) as s:
         s.add(DirectoryMeta(key=sb.LAST_KEY, value="not json"))
         s.commit()
     assert sb.read_last(books.directory) is None
-    assert run(books, FakeHttp(), started=at(LA, 2026, 10, 30, 4, 0)) is None     # started after today's 3:00
+    rec = run(books, FakeHttp(), when=at(LA, 2026, 10, 30, 4, 0))
+    assert rec is not None and rec["ok"] is True
 
 
 GOOD_AT = "2026-10-30T03:00:00+00:00"
@@ -226,9 +247,23 @@ def test_backup_line_says_when_and_where_never_the_url(settings):
 def test_the_watcher_runs_the_backup_tick_and_survives_its_failure(client, monkeypatch):
     seen = []
 
-    def boom(books, http, settings, now, started, store=None):
+    def boom(books, http, settings, now, store=None):
         seen.append((books, settings))
         raise RuntimeError("no")
     monkeypatch.setattr(sb, "backup_tick", boom)
     client.app.state.watch_job()                  # logs, never raises
     assert seen == [(client.app.state.books, client.app.state.settings)]
+
+
+def test_no_backup_is_made_before_anyone_has_an_account(books, settings, nobody):
+    assert run(books, FakeHttp(), backup_ping_url=PING) is None
+    assert not settings.backups_dir.exists() and sb.read_last(books.directory) is None
+
+
+def test_the_first_backup_is_due_at_once_after_the_first_account(books, stamps, nobody):
+    when = at(LA, 2026, 10, 30, 9, 15)
+    assert run(books, FakeHttp(), when=when) is None
+    with Session(books.directory) as s:
+        make_person(s, "alex", [])
+    rec = run(books, FakeHttp(), when=when + timedelta(minutes=1))
+    assert rec is not None and rec["ok"] is True

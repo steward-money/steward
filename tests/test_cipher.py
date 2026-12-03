@@ -1,7 +1,10 @@
 """S1: the books are encrypted with AES-256. These tests read what SQLCipher reports for a real book, the statements
 Steward runs to key it, and the bytes on disk, so a weaker cipher, a shorter key or a plaintext file fails here."""
+import importlib.util
 import re
 import secrets
+import shutil
+from pathlib import Path
 
 import pytest
 import sqlcipher3
@@ -9,6 +12,13 @@ from sqlalchemy import text
 
 from steward.db.engine import WrongKey, check_key, make_engine
 from steward.db.keys import book_key, ensure_key
+from tests.cipher_fixture import BOOK, FIXTURE_KEY
+from tests.cipher_fixture import MARKER as AMD64_MARKER
+
+ROOT = Path(__file__).resolve().parents[1]
+_spec = importlib.util.spec_from_file_location("image_check", ROOT / "scripts" / "image_check.py")
+ic = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(ic)
 
 MARKER = "plaintext-marker-7f3a9c1e"
 KEY_PRAGMA = re.compile(r"""PRAGMA\s+key\s*=\s*["']x'[0-9a-fA-F]{64}'["']\s*;?""", re.IGNORECASE)
@@ -105,3 +115,23 @@ def test_a_different_256_bit_key_cannot_read_the_book(book):
         check_key(right)
     finally:
         right.dispose()
+
+
+def test_both_builds_run_the_same_sqlcipher(book):
+    """The x86_64 image runs sqlcipher3-binary's wheel and the arm64 image builds sqlcipher3 from its source. Both must
+    report the same SQLCipher, or a book could stop opening when it moves between machines."""
+    assert _pragma(book["engine"], "cipher_version")[0][0] == ic.EXPECTED_CIPHER_VERSION
+
+
+def test_a_book_made_on_amd64_opens_here(tmp_path):
+    """tests/fixtures/cipher/book-amd64.db was written by the x86_64 build. The arm64 CI job runs this same test, so a
+    book carried from one machine to the other opens and reads back intact."""
+    path = tmp_path / "book.db"
+    shutil.copyfile(BOOK, path)
+    engine = make_engine(path, FIXTURE_KEY)
+    try:
+        with engine.connect() as c:
+            assert c.exec_driver_sql("SELECT body FROM note").scalar_one() == AMD64_MARKER
+            assert c.exec_driver_sql("PRAGMA cipher_integrity_check").fetchall() == []
+    finally:
+        engine.dispose()

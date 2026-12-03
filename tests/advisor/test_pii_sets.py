@@ -16,7 +16,7 @@ from steward_boundary.text import outgoing_text
 from steward_gateway.redact import redact
 from steward_gateway.redact.patterns import PatternDetector, luhn
 from tests.advisor.identities import PATTERNS, leaks, seed_household_identities, seed_parent_identities
-from tests.advisor.pii_set.make_sets import ADDED, HERE, build_keep, build_pii, read_jsonl
+from tests.advisor.pii_set.make_sets import ADDED, ADDED_KEEP, HERE, build_keep, build_pii, read_jsonl
 from tests.gateway.fakes import THIRD_PARTY_NAMES, NameListDetector
 
 PII = read_jsonl(HERE / "questions.jsonl")
@@ -27,7 +27,7 @@ TODAY = date(2026, 10, 19)
 def test_the_committed_sets_are_what_the_generator_makes():
     assert PII == build_pii() and KEEP == build_keep()
     n = 400 + len(ADDED)            # rows added later are numbered after the first 400, which never move
-    assert len(PII) == n and len(KEEP) == 200 and len({(r["book"], r["text"]) for r in PII}) == n
+    assert len(PII) == n and len(KEEP) == 200 + len(ADDED_KEEP) and len({(r["book"], r["text"]) for r in PII}) == n
 
 
 def test_every_awkward_case_is_there_and_every_span_is_right():
@@ -131,7 +131,7 @@ def test_no_more_than_3_percent_of_the_keep_set_changes(idents):
         first, _ = exact_redact(r["text"], idents["household"])
         if redact(first, det).text != r["text"]:
             changed.append((r["id"], r["text"]))
-    assert len(changed) <= 6, changed
+    assert len(changed) <= 6 and not [c for c in changed if c[0] > 'keep-200'], changed      # 3% of the first 200; none added since
 
 
 def test_leaks_sees_spelled_out_digits():

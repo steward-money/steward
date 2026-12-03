@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { GATEWAY_PORT, VAULT_PORT } from './ports';
+import { FRESH_KEEPER_PORT, GATEWAY_PORT, VAULT_PORT } from './ports';
 declare const Buffer: { from(s: string): never }; // the e2e tsconfig carries no node types
 
 export const DEMO = { alex: 'pw-demo-alex-2026', spouse: 'pw-demo-spouse-2026' } as const;
@@ -65,11 +65,20 @@ const RESTORE_ROOM_MS = 90_000;
 /** Puts the demo household back as server.sh seeded it (web/e2e/vault_keeper.py). Every spec on the demo vault calls
  *  it in test.beforeAll, so no spec sees what another spec, or the other project, did (flaky-test audit E2). It
  *  widens the calling hook's or test's own ceiling by RESTORE_ROOM_MS, so a reseed never eats a spec's 30 s. */
-export async function restoreVault(): Promise<void> {
+export async function restoreVault(port: number = VAULT_PORT): Promise<void> {
   const info = test.info();
   if (info.timeout > 0) info.setTimeout(info.timeout + RESTORE_ROOM_MS);
-  const r = await fetch(`http://127.0.0.1:${VAULT_PORT}/restore`, { method: 'POST' });
+  const r = await fetch(`http://127.0.0.1:${port}/restore`, { method: 'POST' });
   if (!r.ok) throw new Error(`the vault keeper answered ${r.status}: ${await r.text()}`);
+}
+
+/** A new one-time setup link on the fresh vault (`steward setup`, run by its keeper): the path to open, /setup#<token>.
+ *  Each call closes the link before it. */
+export async function freshSetupLink(): Promise<string> {
+  const r = await fetch(`http://127.0.0.1:${FRESH_KEEPER_PORT}/setup-link`, { method: 'POST' });
+  if (!r.ok) throw new Error(`the vault keeper answered ${r.status}: ${await r.text()}`);
+  const { token } = (await r.json()) as { token: string };
+  return `/setup#${token}`;
 }
 
 /** Until every finite CSS animation and transition on the page has finished (a sheet sliding up), so a screenshot

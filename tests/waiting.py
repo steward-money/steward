@@ -11,13 +11,14 @@ from collections.abc import Callable
 CEILING = 20.0
 
 
-def wait_until(cond: Callable[[], object], what: str, ceiling: float = CEILING) -> None:
-    """Returns as soon as cond() is true; fails, naming `what`, after `ceiling` seconds."""
+def wait_until(cond: Callable[[], object], what: str, ceiling: float = CEILING, every: float = 0.005) -> None:
+    """Returns as soon as cond() is true; fails, naming `what`, after `ceiling` seconds. `every` is the pause between
+    two looks, for a look that costs something (a command, a request to a real server)."""
     deadline = time.monotonic() + ceiling
     while not cond():
         if time.monotonic() >= deadline:
             raise AssertionError(f"waited {ceiling:g} s for {what}")
-        time.sleep(0.005)
+        time.sleep(every)
 
 
 def wait_for_card(control, turn_id: str, call_id: str | None = None, ceiling: float = CEILING) -> None:

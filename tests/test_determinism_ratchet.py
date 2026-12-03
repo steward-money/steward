@@ -41,6 +41,9 @@ RULES = (
     Rule("py-partial-freeze", "tests", (".py",),
          r"""["']steward\.deps\.(?:now|today)["']|\bsetattr\(\s*deps\s*,\s*["'](?:now|today)["']""",
          "patch steward.clock.now: steward.deps.now misses every module that imported it by name", PY_SKIP),
+    Rule("py-monkeypatch-undo", "tests", (".py",), r"\bmonkeypatch\.undo\(\)",
+         "use `with monkeypatch.context() as m:` for the test's own patch: undo() also reverts the fake_clock fixture, "
+         "and the rest of the test runs on the real date", PY_SKIP),
     Rule("src-real-now", "src/steward", (".py",), r"\bdatetime\.now\(|\bdate\.today\(",
          "read the time through steward.clock", ("src/steward/clock.py",)),
     Rule("web-advance-time", "web/src", WEB_TESTS, r"shouldAdvanceTime",
@@ -129,6 +132,7 @@ def test_the_allowlist_only_shrinks():
     ("py-real-now", "datetime.now(timezone.utc)", "clock.now()"),
     ("py-partial-freeze", 'monkeypatch.setattr("steward.deps.now", f)', 'monkeypatch.setattr("steward.clock.now", f)'),
     ("py-partial-freeze", 'monkeypatch.setattr(deps, "now", f)', 'monkeypatch.setattr(clock, "now", f)'),
+    ("py-monkeypatch-undo", "monkeypatch.undo()", "with monkeypatch.context() as m:"),
     ("src-real-now", "date.today()", "clock.today()"),
     ("web-advance-time", "vi.useFakeTimers({ shouldAdvanceTime: true })", "useFakeTimers()"),
     ("web-vi-fake-timers", "vi.useFakeTimers()", "useFakeTimers()"),

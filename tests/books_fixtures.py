@@ -79,7 +79,7 @@ def make_pre_books_vault(settings) -> str:
 
 
 AFTER_THE_MOVE = ("is_placeholder", "celebrations", "sound","business_pct", "business_source", "business_line", "business_hint",
-                  "business_answered_at", "guess_category", "guess_pct", "model_asked_at", "rate_bp", "dismissed_error", "reimburser_id", "trip_id", "reimburse_source", "inputs_summary", "advisory_fee_bp", "loan_id", "sends_holdings", "sends_transactions", "holdings_seen_at", "transactions_seen_at", "import_id", "org_id", "feed_id", "share_pct", "covers_living", "removed_at", "resume_step", "later_until", "home_hidden_at", "nickname", "note_by", "note_by_name")  # columns migrations 0014, 0016, 0018, 0025, 0026, 0027, 0028, 0030, 0032 (nickname, note_by, note_by_name; amount_cents and note are checked per table) and the placeholder work added later (0030 also drops home_hidden_at)
+                  "business_answered_at", "guess_category", "guess_pct", "model_asked_at", "rate_bp", "dismissed_error", "reimburser_id", "trip_id", "reimburse_source", "inputs_summary", "advisory_fee_bp", "loan_id", "sends_holdings", "sends_transactions", "holdings_seen_at", "transactions_seen_at", "import_id", "org_id", "feed_id", "share_pct", "covers_living", "removed_at", "resume_step", "later_until", "home_hidden_at", "nickname", "note_by", "note_by_name", "password_set")  # columns migrations 0014, 0016, 0018, 0025, 0026, 0027, 0028, 0030, 0032 (nickname, note_by, note_by_name; amount_cents and note are checked per table) and the placeholder work added later (0030 also drops home_hidden_at); directory d0010 adds user.password_set
 
 
 def snapshot(engine, skip=MOVED) -> dict[str, list[tuple]]:

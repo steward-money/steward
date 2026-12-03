@@ -117,7 +117,15 @@ describe('the first-run page (release spec, section 6; guided setup spec 1.3)', 
     const f = stubFetch({ 'POST /api/setup/check': { ok: true } });
     const router = createMemoryRouter(routes, { initialEntries: [`/setup#${'A'.repeat(43)}`] });
     render(<QueryClientProvider client={makeQueryClient()}><RouterProvider router={router} /></QueryClientProvider>);
-    expect(await screen.findByRole('heading', { name: 'Set up Steward' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Your account' })).toBeInTheDocument();
+    expect(f.mock.calls.some(([url]) => String(url).startsWith('/api/auth/me'))).toBe(false);
+  });
+  it('/join opens without signing in', async () => {
+    vi.stubGlobal('PublicKeyCredential', function PublicKeyCredential() {});
+    const f = stubFetch({ 'POST /api/join/check': { book: 'Ours', inviter: 'Robin', name: 'Sam', again: false } });
+    const router = createMemoryRouter(routes, { initialEntries: [`/join#${'A'.repeat(43)}`] });
+    render(<QueryClientProvider client={makeQueryClient()}><RouterProvider router={router} /></QueryClientProvider>);
+    expect(await screen.findByRole('heading', { name: 'Robin invited you to Steward' })).toBeInTheDocument();
     expect(f.mock.calls.some(([url]) => String(url).startsWith('/api/auth/me'))).toBe(false);
   });
   it('an old /setup/{step} address from before books goes Home', async () => {

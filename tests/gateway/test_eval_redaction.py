@@ -59,3 +59,36 @@ def test_the_command_needs_the_models_and_prints_the_timing(monkeypatch):
     monkeypatch.setattr(R, "_torch_threads", lambda: None)
     r = CliRunner().invoke(cli.app, ["eval", "redaction"])
     assert r.exit_code == 0 and r.output.startswith("Redaction on cpu, one read:\n  A question (38): p50 ")
+
+
+def test_the_short_run_reads_twelve_questions_and_three_long_texts(monkeypatch):
+    seen, real = [], R.redact
+    monkeypatch.setattr(R, "redact", lambda text, detectors: (seen.append(text), real(text, detectors))[1])
+    monkeypatch.setattr(R, "_torch_threads", lambda: 4)
+    assert (R.SHORT_QUESTIONS, R.SHORT_REPEATS) == (12, 3)
+    t = R.run_redaction([PatternDetector()], clock=ticking(), long_repeats=R.SHORT_REPEATS,
+                        sample=R.SAMPLE[:R.SHORT_QUESTIONS])
+    assert seen == [R.SAMPLE[0], *R.SAMPLE[:12], *[R.LONG_TEXT] * 3] and t.questions == 12
+
+
+def test_the_short_redaction_eval_prints_one_json_line(monkeypatch):
+    import json
+    monkeypatch.setattr("steward_gateway.redact.load_real_detectors",
+                        lambda: ([PatternDetector(), NameListDetector()], None))
+    monkeypatch.setattr(R, "_torch_threads", lambda: 4)
+    r = CliRunner().invoke(cli.app, ["eval", "redaction", "--short", "--json"])
+    assert r.exit_code == 0 and len(r.output.strip().splitlines()) == 1
+    d = json.loads(r.output)
+    assert list(d) == ["device", "threads", "questions", "question_p50_ms", "question_p95_ms", "long_p50_ms",
+                       "long_p95_ms"] and d["questions"] == 12 and d["threads"] == 4
+    monkeypatch.setattr("steward_gateway.redact.load_real_detectors", lambda: ([], "nope"))
+    r = CliRunner().invoke(cli.app, ["eval", "redaction", "--short", "--json"])
+    assert r.exit_code == 1 and json.loads(r.output) == {"error": "no_models"}
+
+
+def test_json_without_short_is_a_usage_error_and_the_long_run_is_unchanged(monkeypatch):
+    monkeypatch.setattr("steward_gateway.redact.load_real_detectors",
+                        lambda: ([PatternDetector(), NameListDetector()], None))
+    assert CliRunner().invoke(cli.app, ["eval", "redaction", "--json"]).exit_code == 2
+    r = CliRunner().invoke(cli.app, ["eval", "redaction"])
+    assert "A question (38)" in r.output

@@ -147,3 +147,27 @@ def test_the_advisor_scheduler_starts_when_the_first_pairing_lands(settings, boo
     app.state.use_gateway(GatewayClient("http://gw.test:8430", "t" * 64))
     assert started == ["steward-advisor"] and app.state.advisor.client.url == "http://gw.test:8430"
     app.state.advisor.client.close()
+
+
+def window_nas(settings, books, http):
+    return nas(settings.model_copy(update={"setup_window": True}), books, "http://gw.test:8430", http=http)
+
+
+@pytest.mark.parametrize("status,body,words", [
+    (403, {"tries_left": 0}, "That code doesn't match. Get a new one in Steward's setup window."),
+    (403, {"tries_left": 4}, "That code doesn't match. 4 tries left."),
+    (404, {"error": "x"}, "No code is waiting. Get a new one in Steward's setup window."),
+])
+def test_pairing_refusals_name_the_window_on_a_window_made_install(settings, books, people, status, body, words):
+    with window_nas(settings, books, answering(status, body)) as c:
+        login(c, "pat")
+        r = c.post("/api/install/gateway/pair", json={"code": CODE})
+        assert (r.status_code, r.json()) == (422, {"error": words})
+
+
+def test_s10_holds_whoever_made_the_install(settings, books, people, fake_clock):
+    with window_nas(settings, books, answering(403, {"tries_left": 4})) as c:
+        login(c, "pat")
+        for _ in range(5):
+            assert c.post("/api/install/gateway/pair", json={"code": CODE}).status_code == 422
+        assert c.post("/api/install/gateway/pair", json={"code": CODE}).status_code == 429

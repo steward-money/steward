@@ -1,0 +1,25 @@
+/* Your spare key. Every value is a token; the key is in the monospace stack at --fs-4. */
+.spare-key { display: flex; flex-direction: column; gap: var(--s-3); align-items: flex-start; width: 100%; }
+.spare-key p { margin: 0; }
+.spare-key__line { color: var(--ink-muted); }
+.spare-key__stays { display: flex; align-items: center; gap: var(--s-2); color: var(--ink-muted); }
+.spare-key__groups { list-style: none; margin: 0; padding: var(--s-3); display: grid; grid-template-columns: repeat(4, max-content); gap: var(--s-2) var(--s-4); justify-content: center;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: var(--fs-4); background: var(--bg); border-radius: 12px; box-shadow: 0 0 0 1px var(--line); width: 100%; box-sizing: border-box; }
+.spare-key__print-only { display: none; }
+.spare-key__actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.spare-key-sheet { display: flex; flex-direction: column; gap: var(--s-3); }
+@media (max-width: 26rem) {
+  .spare-key__groups { grid-template-columns: repeat(2, max-content); }
+}
+
+/* Printing shows the key block and nothing else: its heading, the date, the key and the line saying what it is. Only
+   while the key is on the page: this stylesheet stays loaded after Settings or the first run, and every other page
+   must still print (print-scope.test.ts). */
+@media print {
+  body:has(.spare-key-print) * { visibility: hidden !important; }
+  /* The same :has() prefix, so this outranks the hiding rule above (specificity ties go to the more specific). */
+  body:has(.spare-key-print) .spare-key-print, body:has(.spare-key-print) .spare-key-print * { visibility: visible !important; }
+  .spare-key-print { position: absolute; left: 0; top: 0; width: 100%; }
+  .spare-key-print .spare-key__print-only { display: block; }
+  .spare-key-print .spare-key__groups { color: #000; background: none; box-shadow: none; grid-template-columns: repeat(4, max-content); }
+}

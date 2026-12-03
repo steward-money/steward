@@ -6,6 +6,7 @@ import re
 from steward.advisor.identifiers import Identifier, _generic
 from steward.advisor.redact import exact_redact
 from steward.advisor import state
+from steward_boundary.fingerprint import identifier_forms
 from steward_gateway.redact import names_nobody
 from tests.public_docs import ROOT, flat, ledger_cells, section
 
@@ -347,3 +348,23 @@ def test_page_titles_are_said_to_reach_the_browsers_history_and_sync():
     said = flat(section(PRIVACY, "## What stays on your machines"))
     assert "titled with its name, never its numbers" in said
     assert "your browser's history and, if browser sync is on, with your browser's maker" in said
+
+
+def test_a_label_is_matched_by_the_words_that_arent_everyday_and_the_docs_say_so():
+    """Ask, 2026-11-24: a household book named like "Family Finances" turned "our finances" into "our [name]". A label
+    (the household book's name, a set-aside, a nickname) is matched whole and, alone, only by its words that aren't
+    everyday (tests/advisor/test_label_properties.py); one made only of everyday words names nobody. A surname that is
+    an everyday word goes as typed, unless it is also a common name; the docs say so."""
+    book = Identifier("Alex and Sam's Finances", "name", "[name]", name=True, label=True)
+    assert exact_redact("Did Alex check our finances?", [book])[0] == "Did [name] check our finances?"
+    for label in ("Family Finances", "Vacation", "The Best Family"):
+        assert not identifier_forms(label, name=True, label=True), label
+    assert exact_redact("Did Grace pay?", [Identifier("Grace and Vorkel's Money", "name", "[name]", name=True,
+                                                      label=True)])[0] == "Did [name] pay?"
+    matched = flat(section(PRIVACY, "## What Steward replaces"))
+    for want in ('such as "alex" in "alex and sam\'s finances"', '"finances" stays in your question',
+                 'such as "vacation" or "family finances", names nobody'):
+        assert want in matched, want
+    said = misses()
+    assert 'such as "best" in "the best family", typed on its own' in said
+    assert 'such as "grace" or "brown", so those are still matched' in said

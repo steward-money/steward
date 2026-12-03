@@ -1,10 +1,33 @@
 # Release images (release spec 2026-11-05, section 6). On a v* tag: build ghcr.io/steward-money/steward,
-# ghcr.io/steward-money/steward-proxy and ghcr.io/steward-money/steward-gateway for linux/amd64, push them, attach an SPDX SBOM and provenance (buildx), and sign
-# each by digest with cosign, keyless. The signature names this workflow and the tag, through GitHub's OIDC token; no
-# stored secret is used. Every job runs only in the public repo, steward-money/steward.
+# ghcr.io/steward-money/steward-proxy, ghcr.io/steward-money/steward-gateway and ghcr.io/steward-money/steward-manager
+# for linux/amd64 and linux/arm64, each on a native runner of its own architecture, with an SPDX SBOM and provenance
+# (buildx), and push each platform by digest, with no tag. Each build hands on the digest it pushed as an artifact named
+# for its image and platform. Only the manager takes a build argument: the tag, which it bakes in and later checks
+# Steward's signature against.
+# One manifest job, after every platform build has passed, then works in three phases:
+#   1. Check, for every image: the version tags the metadata gives it are plain tags and include <version>, and
+#      scripts/image_digests.sh check reads both of this run's digests by digest, checks the bytes against the digest
+#      and that each holds one image of the platform its artifact names, and checks that the index imagetools would
+#      make (a dry run) holds exactly those two images and their attestations. Its digest is the one signed later.
+#   2. Sign, for every image: join the two digests under a tag for this run alone, run-<run id>-<attempt>, and
+#      read it back once (scripts/image_digests.sh verify, which refuses bytes that aren't the checked index's digest,
+#      and anything but this run's entries). Then sign the index and each platform image by digest with cosign, keyless.
+#   3. Only once every image is signed, move the version tags: a copy of each signed index, by digest, under
+#      <version> and <major>.<minor>, each read back once to confirm its bytes are the signed index.
+# So a failed build, a missing or extra platform, a digest that isn't this run's, a bad tag, or a failure to sign
+# stops the release before any version tag moves. The signature names this workflow and the tag, through GitHub's
+# OIDC token; no stored secret is used. Every job runs only in the public repo, steward-money/steward.
+# What can still be left partial: a registry or network failure, or a tag read back as something else, while phase 3
+# moves the version tags. Everything is signed by then; some images' version tags have moved and others haven't, and
+# the release job doesn't run. A re-run of the manifest job within the artifacts' one-day retention finishes it: the
+# same digests make the same index, so signing it again only adds a signature and moving a tag to it again changes
+# nothing. A failure in phase 2 leaves only run tags behind, and some signatures. The run tags are left in place;
+# they name signed or unsigned copies of this run's indexes and nothing pulls them.
+# One release at a time, across every tag, so two releases can't race for <major>.<minor>.
 # Before any image is built, the notes job checks docs/releases/<version>.md (tag v0.1.2 is 0.1.2) has its four
 # sections (scripts/release_notes.py). After the images, the release job publishes the GitHub Release from that file,
-# with each image's digest read from the registry.
+# with the index and platform digests the manifest job signed, and the setup window's pasted lines pinned to the
+# manager's signed index. A tag with a '-' (v0.2.0-rc.1) is published as a prerelease.
 # To check an image:
 #   cosign verify ghcr.io/steward-money/steward:<version> \
 #     --certificate-identity-regexp '^https://github\.com/steward-money/steward/\.github/workflows/release\.yml@refs/tags/v' \
@@ -15,7 +38,7 @@ on:
     tags: ["v*"]
 permissions: {}
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
   cancel-in-progress: false
 jobs:
   notes:
@@ -35,12 +58,11 @@ jobs:
   image:
     if: github.repository == 'steward-money/steward'
     needs: notes
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     permissions:
       contents: read
       packages: write
-      id-token: write
     strategy:
       fail-fast: true
       matrix:
@@ -48,12 +70,53 @@ jobs:
           - image: steward
             context: .
             file: Dockerfile
+            platform: linux/amd64
+            arch: amd64
+            runner: ubuntu-24.04
           - image: steward-proxy
             context: deploy/proxy
             file: deploy/proxy/Dockerfile
+            platform: linux/amd64
+            arch: amd64
+            runner: ubuntu-24.04
           - image: steward-gateway
             context: .
             file: deploy/gateway/Dockerfile
+            platform: linux/amd64
+            arch: amd64
+            runner: ubuntu-24.04
+          - image: steward-manager
+            context: .
+            file: deploy/manager/Dockerfile
+            platform: linux/amd64
+            arch: amd64
+            runner: ubuntu-24.04
+            build_args: STEWARD_RELEASE_TAG=${{ github.ref_name }}
+          - image: steward
+            context: .
+            file: Dockerfile
+            platform: linux/arm64
+            arch: arm64
+            runner: ubuntu-24.04-arm
+          - image: steward-proxy
+            context: deploy/proxy
+            file: deploy/proxy/Dockerfile
+            platform: linux/arm64
+            arch: arm64
+            runner: ubuntu-24.04-arm
+          - image: steward-gateway
+            context: .
+            file: deploy/gateway/Dockerfile
+            platform: linux/arm64
+            arch: arm64
+            runner: ubuntu-24.04-arm
+          - image: steward-manager
+            context: .
+            file: deploy/manager/Dockerfile
+            platform: linux/arm64
+            arch: arm64
+            runner: ubuntu-24.04-arm
+            build_args: STEWARD_RELEASE_TAG=${{ github.ref_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,12 +126,14 @@ jobs:
           NAME: ${{ matrix.image }}
         run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${NAME}" >> "$GITHUB_ENV"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        with:
+          version: v0.39.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # The same tags as the manifest job, so the version label in each image is the release's version.
       - id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
@@ -77,24 +142,199 @@ jobs:
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
+      # build_args is empty for every image but the manager.
       - id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
-          platforms: linux/amd64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          build-args: ${{ matrix.build_args }}
+          platforms: ${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           sbom: true
           provenance: mode=max
-      - name: Sign by digest, keyless
+      - name: Export the digest
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
-        run: cosign sign --yes "${IMAGE}@${DIGEST}"
-  release:
+        run: |
+          set -euo pipefail
+          if ! [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "release: the build's digest is '$DIGEST', not sha256:<64 hex>" >&2
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digests-${{ matrix.arch }}-${{ matrix.image }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+  manifest:
     if: github.repository == 'steward-money/steward'
     needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Name the images
+        run: echo "REGISTRY=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          version: v0.39.1
+      # The cosign release the manager bundles (deploy/manager/Dockerfile), so the one that signs is the one that checks.
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        with:
+          cosign-release: v3.1.4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: |
+            ${{ env.REGISTRY }}/steward
+            ${{ env.REGISTRY }}/steward-proxy
+            ${{ env.REGISTRY }}/steward-gateway
+            ${{ env.REGISTRY }}/steward-manager
+          flavor: latest=false
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+      # Every artifact in its own folder, digests/digests-<arch>-<image>/<hex>: no merge, so nothing can collapse.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digests-*
+      # Phase 1: every image, before any tag moves. Only reads the registry.
+      - name: Check every image's platform digests before any tag moves
+        env:
+          IMAGES: steward steward-proxy steward-gateway steward-manager
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          read -ra images <<< "$IMAGES"
+          want=()
+          for image in "${images[@]}"; do
+            for arch in amd64 arm64; do
+              want+=("digests-${arch}-${image}")
+            done
+          done
+          mapfile -t have < <(ls -A "$RUNNER_TEMP/digests" | sort)
+          mapfile -t expected < <(printf '%s\n' "${want[@]}" | sort)
+          if [ "${have[*]}" != "${expected[*]}" ]; then
+            echo "release: the digest artifacts are [${have[*]}], not exactly [${expected[*]}]" >&2
+            exit 1
+          fi
+          rows=()
+          for image in "${images[@]}"; do
+            row="$image"
+            for arch in amd64 arm64; do
+              mapfile -t files < <(ls -A "$RUNNER_TEMP/digests/digests-${arch}-${image}")
+              if [ "${#files[@]}" -ne 1 ] || ! [[ "${files[0]}" =~ ^[0-9a-f]{64}$ ]]; then
+                echo "release: digests-${arch}-${image} holds [${files[*]}], not one sha256 digest" >&2
+                exit 1
+              fi
+              row+=" sha256:${files[0]}"
+            done
+            rows+=("$row")
+          done
+          mapfile -t doubled < <(printf '%s\n' "${rows[@]}" | cut -d' ' -f2- | tr ' ' '\n' | sort | uniq -d)
+          if [ "${#doubled[@]}" -ne 0 ]; then
+            echo "release: the same digest handed on by more than one build: [${doubled[*]}]" >&2
+            exit 1
+          fi
+          # Every image's version tags, checked before the registry is asked anything. Tags hold no spaces.
+          for i in "${!rows[@]}"; do
+            repo="${REGISTRY}/${images[$i]}"
+            mapfile -t tags < <(jq -r --arg repo "$repo" '.tags[] | select(startswith($repo + ":"))' <<< "$DOCKER_METADATA_OUTPUT_JSON")
+            for t in "${tags[@]}"; do
+              if [[ "$t" != "${repo}:"* ]]; then
+                echo "release: '$t' isn't a tag of $repo" >&2
+                exit 1
+              fi
+              if ! [[ "${t#"${repo}:"}" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+                echo "release: '$t' isn't a plain tag of $repo" >&2
+                exit 1
+              fi
+            done
+            if [[ " ${tags[*]} " != *" ${repo}:${TAG#v} "* ]]; then
+              echo "release: the metadata gave $repo the tags [${tags[*]}], not ${repo}:${TAG#v}" >&2
+              exit 1
+            fi
+            rows[i]+=" ${tags[*]}"
+          done
+          # Each row becomes: <image> <amd64 digest> <arm64 digest> <index digest> <version tag>...
+          for i in "${!rows[@]}"; do
+            read -r image amd64 arm64 _ <<< "${rows[$i]}"
+            index="$(scripts/image_digests.sh check "${REGISTRY}/${image}" "$amd64" "$arm64" < /dev/null)"
+            if ! [[ "$index" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "release: the check of $image gave the index digest '$index'" >&2
+              exit 1
+            fi
+            read -r image amd64 arm64 tags <<< "${rows[$i]}"
+            rows[i]="$image $amd64 $arm64 $index $tags"
+          done
+          printf '%s\n' "${rows[@]}" > "$RUNNER_TEMP/checked"
+      # Phase 2: every image signed, under a tag for this run alone, before any version tag moves.
+      # stdin of each cosign is /dev/null, so it can't read the list and leave a platform unsigned.
+      - name: Sign every image's index and platforms by digest, keyless, before any version tag moves
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/release-digests"
+          : > "$RUNNER_TEMP/release-digests/digests"
+          mapfile -t rows < "$RUNNER_TEMP/checked"
+          for row in "${rows[@]}"; do
+            read -r image amd64 arm64 index _ <<< "$row"
+            repo="${REGISTRY}/${image}"
+            run_ref="${repo}:run-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+            docker buildx imagetools create -t "$run_ref" "${repo}@${amd64}" "${repo}@${arm64}" < /dev/null
+            scripts/image_digests.sh verify "$run_ref" "$amd64" "$arm64" "$index" < /dev/null > "$RUNNER_TEMP/signed"
+            while read -r ref digest _; do
+              cosign sign --yes "${ref%:*}@${digest}" < /dev/null
+            done < "$RUNNER_TEMP/signed"
+            awk -v ref="${repo}:${TAG#v}" '{ $1 = ref; print }' "$RUNNER_TEMP/signed" >> "$RUNNER_TEMP/release-digests/digests"
+          done
+      # Phase 3: a copy of each signed index, by digest, under the version tags; a single source is copied byte for
+      # byte, and each tag is read back once to confirm it. A re-run after a failure here finishes it (see the header).
+      - name: Move the version tags to the signed indexes
+        run: |
+          set -euo pipefail
+          mapfile -t rows < "$RUNNER_TEMP/checked"
+          for row in "${rows[@]}"; do
+            read -r image _ _ index tags_line <<< "$row"
+            repo="${REGISTRY}/${image}"
+            read -ra tags <<< "$tags_line"
+            args=()
+            for t in "${tags[@]}"; do
+              args+=(-t "$t")
+            done
+            docker buildx imagetools create "${args[@]}" "${repo}@${index}" < /dev/null
+            for t in "${tags[@]}"; do
+              scripts/image_digests.sh confirm "$t" "$index" < /dev/null
+            done
+          done
+      # The digests signed, for the release notes, so the release job never reads a tag again.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-digests
+          path: ${{ runner.temp }}/release-digests/digests
+          if-no-files-found: error
+          retention-days: 1
+  release:
+    if: github.repository == 'steward-money/steward'
+    needs: manifest
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -103,20 +343,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-digests
+          path: ${{ runner.temp }}/release-digests
       - name: Write the notes with the image digests
         env:
           TAG: ${{ github.ref_name }}
-          IMAGES: steward steward-proxy steward-gateway
+          IMAGES: steward steward-proxy steward-gateway steward-manager
         run: |
           set -euo pipefail
-          version="${TAG#v}"
-          for name in $IMAGES; do
-            ref="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${name}:${version}"
-            digest="$(docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}' | jq -r .digest)"
-            echo "$ref $digest"
-          done > "$RUNNER_TEMP/digests"
-          python3 scripts/release_notes.py body "$TAG" < "$RUNNER_TEMP/digests" > "$RUNNER_TEMP/notes.md"
+          list="$RUNNER_TEMP/release-digests/digests"
+          read -ra images <<< "$IMAGES"
+          [ "$(wc -l < "$list")" -eq "$((3 * ${#images[@]}))" ]
+          for name in "${images[@]}"; do
+            ref="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${name}:${TAG#v}"
+            if ! [ "$(awk -v p="$ref" '$1 == p' "$list" | wc -l)" -eq 3 ]; then
+              echo "release: $list doesn't hold $ref's index and both platforms" >&2
+              exit 1
+            fi
+          done
+          python3 scripts/release_notes.py body "$TAG" < "$list" > "$RUNNER_TEMP/notes.md"
       - name: Publish the GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -125,8 +372,12 @@ jobs:
         run: |
           set -euo pipefail
           title="Steward ${TAG#v}"
+          prerelease=()
+          if [[ "$TAG" == *-* ]]; then
+            prerelease=(--prerelease)
+          fi
           if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release edit "$TAG" --title "$title" --notes-file "$RUNNER_TEMP/notes.md"
+            gh release edit "$TAG" --title "$title" --notes-file "$RUNNER_TEMP/notes.md" "${prerelease[@]}"
           else
-            gh release create "$TAG" --title "$title" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag
+            gh release create "$TAG" --title "$title" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag "${prerelease[@]}"
           fi

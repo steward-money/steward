@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Fresh vault for the e2e suite. Never points at real data: the data dir is created here and deleted on exit.
-# STEWARD_E2E_VAULT=demo (default) seeds the demo household; =empty seeds only two people, for Set up Steward.
+# STEWARD_E2E_VAULT=demo (default) seeds the demo household; =empty seeds only two people, for the welcome;
+# =fresh is migrated with no people at all, under the keeper, for the first account; =window is the empty household of an
+# install the setup window made (STEWARD_SETUP_WINDOW=1), for the card on Home and the Get Steward ready rows.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 PORT="${STEWARD_E2E_PORT:-8441}"
@@ -36,23 +38,40 @@ fi
 # A taken server port stops the run (uvicorn exits when it cannot bind), but the fake gateway runs in the background,
 # so its ports (PORT+100, PORT+101) and the vault keeper's (PORT+102) are checked here. If a server left over from an earlier run holds them,
 # this run's tests would talk to that run's gateway. Stop instead.
-if [ "$VAULT" != "empty" ]; then
+if [ "$VAULT" = "fresh" ]; then
+  PORTS_TO_CHECK="$((PORT + 100))"          # only the vault keeper's: the fresh vault has no gateway
+elif [ "$VAULT" != "empty" ] && [ "$VAULT" != "window" ]; then
+  PORTS_TO_CHECK="$((PORT + 100)) $((PORT + 101)) $((PORT + 102))"
+else
+  PORTS_TO_CHECK=""
+fi
+if [ -n "$PORTS_TO_CHECK" ]; then
   # A bind test, not a connect: it answers at once whether or not anything listens.
-  for p in $((PORT + 100)) $((PORT + 101)) $((PORT + 102)); do
+  for p in $PORTS_TO_CHECK; do
     if ! uv run python -c "import socket, sys; s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(('127.0.0.1', int(sys.argv[1])))" "$p" 2>/dev/null; then
       echo "e2e: port $p (the fake gateway's or the vault keeper's) is already in use, probably by an earlier run; stop it or set STEWARD_E2E_BASE_PORT" >&2
       exit 1
     fi
   done
 fi
-export STEWARD_DATA_DIR="$DATA" STEWARD_BASE_URL="http://localhost:$PORT" STEWARD_ENV=test
+# STEWARD_E2E_BASE_URL, when set, is Steward's address in place of http://localhost:$PORT (the phone spec: a tailnet name).
+export STEWARD_DATA_DIR="$DATA" STEWARD_BASE_URL="${STEWARD_E2E_BASE_URL:-http://localhost:$PORT}" STEWARD_ENV=test
 export STEWARD_EXPORT_TMP_DIR="$DATA/export-tmp"
 export STEWARD_TIMEZONE=America/Los_Angeles   # the zone the e2e seeds and specs were written for (spec 2026-11-05, section 7)
 export STEWARD_HOST=127.0.0.1 STEWARD_PORT="$PORT" STEWARD_SYNC_HOURS=0 STEWARD_SIMPLEFIN_HOSTS=testserver STEWARD_STATEMENT_READER=1
 uv run steward init-key
-if [ "$VAULT" = "empty" ]; then
+if [ "$VAULT" = "empty" ] || [ "$VAULT" = "window" ]; then
   uv run steward migrate
   uv run python web/e2e/seed_empty.py
+  if [ "$VAULT" = "window" ]; then
+    export STEWARD_SETUP_WINDOW=1
+    uv run python web/e2e/seed_install_health.py
+    # What the setup window tells Steward, through the one command it uses: 0.9.0 is out, and no sign-out day.
+    STEWARD_WINDOW_NOTICE="{\"v\":1,\"at\":\"$(date -u +%Y-%m-%dT%H:%M:%S+00:00)\",\"update\":\"0.9.0\",\"phone_expires\":null}" uv run steward window-notice save
+  fi
+elif [ "$VAULT" = "fresh" ]; then
+  # No people: /setup opens with a link the keeper makes (POST /setup-link). Each spec restores this migrated vault.
+  uv run python web/e2e/vault_keeper.py seed "$DATA" "$SNAP" fresh
 else
   # The demo household (vault_keeper.SEEDS), copied aside for each spec. A restore on a later household day seeds
   # it again: the seeds date their rows from the day they ran.
@@ -69,8 +88,10 @@ else
   # Spec 2026-11-05, section 7: the demo names its gateway, so every spec and shot proves the name flows through.
   export STEWARD_GATEWAY_NAME=Zebra-Box
 fi
-if [ "$VAULT" = "empty" ]; then
+if [ "$VAULT" = "empty" ] || [ "$VAULT" = "window" ]; then
   uv run steward serve &
+elif [ "$VAULT" = "fresh" ]; then
+  uv run python web/e2e/vault_keeper.py serve "$DATA" "$SNAP" "$PORT" "$((PORT + 100))" fresh &
 else
   # Each demo spec starts from the snapshot: vault_keeper.py runs the server and restores it on request.
   uv run python web/e2e/vault_keeper.py serve "$DATA" "$SNAP" "$PORT" "$((PORT + 102))" &

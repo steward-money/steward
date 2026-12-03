@@ -13,8 +13,8 @@ describe('About you', () => {
   });
   it('sends only what changed', () => {
     expect(parseAbout(full, empty, TODAY)).toEqual({ facts: [
-      { key: 'jr.dob', value: '1984-03-12' }, { key: 'spouse.dob', value: '1986-07-30' },
-      { key: 'state', value: 'CA' }, { key: 'filing_status', value: 'mfj' },
+      { fact: 'jr.dob', value: '1984-03-12' }, { fact: 'spouse.dob', value: '1986-07-30' },
+      { fact: 'state', value: 'CA' }, { fact: 'filing_status', value: 'mfj' },
     ], name: null });
     expect(parseAbout({ ...full, myName: ' Jordan ' }, full, TODAY)).toEqual({ facts: [], name: 'Jordan' });
   });
@@ -28,7 +28,7 @@ describe('About you', () => {
   it('a confirm checks only your own birthday and name', () => {
     const base = { ...full, myName: 'Alex' };
     expect(parseAbout({ ...base, state: '', spouseDob: '1986-07-31' }, base, TODAY, 'spouse'))
-      .toEqual({ facts: [{ key: 'spouse.dob', value: '1986-07-31' }], name: null });
+      .toEqual({ facts: [{ fact: 'spouse.dob', value: '1986-07-31' }], name: null });
   });
   it('a person who is neither JR nor the spouse has no name field to check', () => {
     expect(parseAbout({ ...full, myName: null }, { ...full, myName: null }, TODAY)).toEqual({ facts: [], name: null });

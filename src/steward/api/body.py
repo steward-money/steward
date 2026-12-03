@@ -11,8 +11,9 @@ NOT_UNDERSTOOD = "That request wasn't understood."
 TOO_LARGE = "That request is too large."
 
 
-def bad(message: str, status: int = 422) -> HTTPException:
-    return HTTPException(status, detail={"error": message})
+def bad(message: str, status: int = 422, field: str | None = None) -> HTTPException:
+    """`field` names the input the message is about, so a form can show the message beside it."""
+    return HTTPException(status, detail={"error": message} | ({"field": field} if field else {}))
 
 
 async def json_object(request: Request) -> dict[str, Any]:
@@ -52,9 +53,9 @@ def whole(value: Any, message: str, lo: int | None = None, hi: int | None = None
     return v
 
 
-def text(value: Any, message: str, max_len: int) -> str:
+def text(value: Any, message: str, max_len: int, field: str | None = None) -> str:
     if not isinstance(value, str) or not value.strip() or len(value.strip()) > max_len:
-        raise bad(message)
+        raise bad(message, field=field)
     return value.strip()
 
 

@@ -115,6 +115,7 @@ def test_serve_names_the_ollama_service_beside_its_image(monkeypatch, gw_cfg, tm
     monkeypatch.setattr("steward_gateway.cli.api_key", lambda cfg: None)
     monkeypatch.setattr("steward_gateway.accelerator.available", lambda: "cuda")
     monkeypatch.setattr(gpu, "two_gateways", lambda: False)
+    monkeypatch.setattr(gpu, "two_answer", lambda name, port, resolve=None: False)
     monkeypatch.setattr(serving, "run", lambda cfg, app: None)
     monkeypatch.setattr(cli, "local_model_line", ollama_module.local_model_line)   # conftest stubs it; Ollama is faked
     real_client = httpx2.Client
@@ -143,6 +144,17 @@ def test_one_gateway_with_an_ipv4_and_an_ipv6_address_is_still_one():
     assert gpu.two_gateways(both) is False
     two_v6 = lambda host, port, *a, **k: [(10, 1, 6, "", ("fd00::3", port, 0, 0)), (10, 1, 6, "", ("fd00::4", port, 0, 0))]
     assert gpu.two_gateways(two_v6) is True
+
+
+def test_two_answer_counts_distinct_addresses_per_family():
+    both = lambda host, port, *a, **k: [(2, 1, 6, "", ("172.20.0.3", port)), (10, 1, 6, "", ("fd00::3", port, 0, 0))]
+    assert gpu.two_answer("ollama", 11434, both) is False
+    two_v4 = lambda host, port, *a, **k: [(2, 1, 6, "", ("172.20.0.3", port)), (2, 1, 6, "", ("172.20.0.4", port))]
+    assert gpu.two_answer("ollama", 11434, two_v4) is True
+    asked = []
+    gpu.two_answer("ollama", 11434, lambda host, port, *a, **k: asked.append((host, port)) or [])
+    assert asked == [("ollama", 11434)]
+    assert gpu.two_answer("ollama", 11434, lambda *a, **k: (_ for _ in ()).throw(OSError())) is False
 
 
 @pytest.mark.parametrize("vendor, line", [

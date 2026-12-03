@@ -4,7 +4,7 @@ import { gw } from '../../lib/gatewayName';
 import * as C from './copy';
 import { count, monthDay } from './logic';
 
-export type GatewayState = 'answering' | 'waiting' | 'old' | 'unpaired';
+export type GatewayState = 'answering' | 'waiting' | 'old' | 'unpaired' | 'no_pdf';   // no_pdf: a gateway whose machine can't confine (C13)
 export type StatementLine = {
   id: number; name: string; bytes: number; pages: number | null; added_by: string | null; kind: 'text' | 'scan' | 'mixed' | null;
   state: 'queued' | 'reading' | 'waiting' | 'layout' | 'off' | 'holdings' | 'ready' | 'error' | 'cleared';
@@ -69,7 +69,9 @@ export function statementTag(s: StatementLine, gateway: GatewayState): string {
     t = s.progress ? C.ST_READING_SCAN.replace('{n}', String(s.progress.done + 1)).replace('{m}', String(s.progress.of))
       : s.pages === null ? C.READING : C.ST_READING_NEW;
   }
-  else if (s.state === 'waiting') t = gateway === 'unpaired' ? C.ST_NOT_PAIRED : s.needs_model ? C.ST_NO_MODEL : C.ST_WAITING;
+  else if (s.state === 'waiting') {
+    t = gateway === 'unpaired' ? C.ST_NOT_PAIRED : gateway === 'no_pdf' ? C.ST_GATEWAY_NO_PDF : s.needs_model ? C.ST_NO_MODEL : C.ST_WAITING;
+  }
   else if (s.needs_account) t = C.ST_CHOOSE_ACCOUNT;
   else if (s.state === 'layout') t = C.ST_CHECK_LAYOUT;
   else if (s.state === 'holdings') t = C.ST_CHECK_HOLDINGS;

@@ -10,6 +10,7 @@ some other way can claim neither. Only the files in ALLOWED read them:
   (auth/devices.py, issue #7);
 - Get Steward ready's address row (api/ready.py: managers only, display only; it shows the scheme Steward saw and, when
   a proxy isn't trusted, that proxy's address for the STEWARD_TRUSTED_PROXIES line, and decides nothing with them).
+- the spare key's local check (api/local.py): it reads whether a proxy added its headers, and a header only ever refuses.
 Anything else that starts reading them is added here on purpose."""
 import re
 from pathlib import Path
@@ -22,7 +23,8 @@ from tests.factories import make_user
 SRC = Path(__file__).resolve().parents[1] / "src/steward"
 READS_PROXY_INFO = re.compile(r"request\.client|\.url\.scheme|x-forwarded|request\.base_url|url_for\("
                               r"|scope\[.(client|scheme).\]|scope\.get\(.(client|scheme).")
-ALLOWED = {"api/headers.py", "api/origin.py", "api/ready.py", "auth/devices.py", "auth/ratelimit.py"}
+ALLOWED = {"api/headers.py", "api/local.py", "api/origin.py", "api/ready.py", "auth/devices.py",
+           "auth/ratelimit.py"}
 
 
 def test_only_the_allowed_files_read_the_client_address_or_scheme():

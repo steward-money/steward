@@ -2,10 +2,11 @@
 scratch folder and opened there, never in backups/ (an open SQLCipher file can leave -wal/-shm beside it, and Hyper
 Backup would ship them). Each copy must open with its key, pass integrity_check, sit at the migrations' head and, when
 its live book has transactions, have some too; every mirrored file must decrypt (AES-GCM, the book and file ids in
-the AAD). Nothing private is printed: slugs, counts, revisions and file ids only."""
+the AAD). The run is read only through restore's _Run (run_in), which follows no link: a run with a link, a hard link
+or another special file among its pieces is reported damaged, and nothing of it is copied. Nothing private is printed:
+slugs, counts, revisions and file ids only."""
 from __future__ import annotations
 
-import os
 import re
 import shutil
 import tempfile
@@ -25,6 +26,7 @@ from steward.db.keys import book_key, directory_key
 from steward.db.migrate import book_head, directory_head
 from steward.db.models import StoredFile, Transaction
 from steward.inventory.files import FileStore, FileUnreadable, file_key
+from steward.services.restore import RestoreRefused, run_in
 
 MAX_AGE_HOURS = 30
 _RUN = re.compile(r"^steward-directory-(\d{8}-\d{6})\.db$")
@@ -48,11 +50,11 @@ def _plural(n: int, word: str) -> str:
     return f"{n:,} {word}" if n == 1 else f"{n:,} {word}s"
 
 
-def _open(src: Path, scratch: Path, key: str) -> Engine:
-    """A private copy of one backup file, opened with its key; raises a _READ_ERRORS on a wrong key or damage."""
-    dst = scratch / src.name
-    shutil.copyfile(src, dst)
-    os.chmod(dst, 0o600)
+def _open(run, name: str, scratch: Path, key: str) -> Engine:
+    """A private copy (0600) of the run's piece `name`, opened with its key; raises a _READ_ERRORS on a wrong key or
+    damage, and OSError or RestoreRefused when the piece can't be read as the plain file scan() saw."""
+    dst = scratch / name
+    run.copy(name, dst)
     eng = make_engine(dst, key)
     try:
         check_key(eng)
@@ -113,17 +115,23 @@ def restore_check(books, backups_dir: Path, *, now: datetime | None = None, max_
                      f"{max_age_hours} hours.")
         return CheckResult(stamp, lines, 1, 0, 0)
 
+    run = run_in(backups_dir, stamp, getattr(books, "settings", None))
+    try:
+        run.scan()
+    except RestoreRefused as e:             # a link or a special file among its pieces: nothing of it is read
+        return CheckResult(stamp, [e.message], 1, 0, 0)
+
     failures = n_books = n_files = 0
     engines: list[Engine] = []
     scratch = Path(tempfile.mkdtemp(prefix="steward-restore-check-"))
     try:
         try:
-            dir_eng = _open(backups_dir / f"steward-directory-{stamp}.db", scratch, directory_key(master))
+            dir_eng = _open(run, run.directory(stamp), scratch, directory_key(master))
             engines.append(dir_eng)
         except _READ_ERRORS:
             lines.append("directory: the key doesn't open it.")
             return CheckResult(stamp, lines, 1, 0, 0)
-        except OSError:
+        except (OSError, RestoreRefused):
             lines.append("directory: the copy can't be read (the file is missing or unreadable).")
             return CheckResult(stamp, lines, 1, 0, 0)
         try:
@@ -145,20 +153,20 @@ def restore_check(books, backups_dir: Path, *, now: datetime | None = None, max_
 
         for book_id, slug, scheme in listed:
             n_books += 1
-            src = backups_dir / f"steward-{slug}-{stamp}.db"
-            if not src.is_file():
+            piece = run.book(slug, stamp)
+            if not run.has(piece):
                 lines.append(f"{slug}: no copy in backup {stamp}.")
                 failures += 1
                 continue
             try:
-                eng = _open(src, scratch, master if scheme == "raw" else book_key(master, book_id))
+                eng = _open(run, piece, scratch, master if scheme == "raw" else book_key(master, book_id))
                 engines.append(eng)
                 problem = _verify(eng, book_head())
             except _READ_ERRORS:
                 lines.append(f"{slug}: the copy can't be read (a wrong key or damaged bytes).")
                 failures += 1
                 continue
-            except OSError:
+            except (OSError, RestoreRefused):
                 lines.append(f"{slug}: the copy can't be read (the file is missing or unreadable).")
                 failures += 1
                 continue
@@ -179,18 +187,27 @@ def restore_check(books, backups_dir: Path, *, now: datetime | None = None, max_
                 lines.append(f"{slug}: the copy has no transactions, but the book has {live:,}.")
                 failures += 1
                 continue
-            store = FileStore(backups_dir / f"steward-{slug}-files", file_key(master, book_id), book_id)
+            # Each mirrored file is copied into the scratch folder through the run, decrypted there, and removed once
+            # read, so the scratch folder holds one file at a time, not the whole mirror.
+            store = FileStore(scratch / f"steward-{slug}-files", file_key(master, book_id), book_id)
             bad_files = 0
             for fid in file_ids:
-                if not store.path(fid).is_file():
+                piece = run.file(slug, fid)
+                if not run.has(piece):
                     lines.append(f"{slug}: file {fid} is missing from the backup.")
                     bad_files += 1
                     continue
                 try:
+                    run.copy(piece, scratch / piece)
                     store.read(fid)
+                except (OSError, RestoreRefused):
+                    lines.append(f"{slug}: file {fid} can't be read.")
+                    bad_files += 1
                 except FileUnreadable as e:
                     lines.append(f"{slug}: file {fid} doesn't decrypt ({e}).")
                     bad_files += 1
+                finally:
+                    (scratch / piece).unlink(missing_ok=True)
             if bad_files:
                 failures += 1
                 continue

@@ -25,6 +25,25 @@ async function send(page: Page, question: string) {
   await page.getByRole('button', { name: 'Send' }).last().click();
 }
 
+/** A turn reads as one column: the question's bubble ends at the column's right edge, and the steps, the answer and
+ *  its What Claude saw row span the column from its left edge to that same right edge. Before this, the answer kept
+ *  the 480 px panel's 62ch measure inside the 760 px page, so on a laptop it stopped about 230 px short. */
+async function sharesOneColumn(page: Page) {
+  const edges = await page.locator('.turn').last().evaluate((turn) => {
+    const edges = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      return { left: Math.round(r.left), right: Math.round(r.right) };
+    };
+    const box = (sel: string) => edges(turn.querySelector(sel)!);
+    return { column: edges(turn), question: box('.qmsg'), steps: box('.steps'), answer: box('.amsg'), foot: box('.amsg__foot') };
+  });
+  const near = (a: number, b: number) => Math.abs(a - b) <= 1;
+  expect(near(edges.question.right, edges.column.right), `question ${JSON.stringify(edges)}`).toBe(true);
+  for (const part of ['steps', 'answer', 'foot'] as const) {
+    expect(near(edges[part].left, edges.column.left) && near(edges[part].right, edges.column.right), `${part} ${JSON.stringify(edges)}`).toBe(true);
+  }
+}
+
 test.beforeAll(async ({ request }) => {
   await request.post(`${GATEWAY}/__e2e/reset`);
 });
@@ -109,6 +128,7 @@ test.describe('asking', () => {
     await expect(page.getByText('Looked at spending by category')).toBeVisible();
     await expect(page.getByRole('button', { name: /Sent as Person 2/ })).toBeVisible();
     await expect(page.locator('.amsg__meta').last()).toContainText(/\$0\.\d\d|less than \$0\.01/);
+    await sharesOneColumn(page);
     await chatShot(page, info.project.name, 'conversation');
     await page.getByRole('button', { name: /What Claude saw \(1\)/ }).click();
     await expect(page.getByText('Spending by category', { exact: true })).toBeVisible();

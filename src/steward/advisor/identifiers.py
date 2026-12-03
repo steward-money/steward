@@ -3,7 +3,12 @@ fingerprints are made from. Names come from the book's owners, its members (the 
 numbers, emails, phones and addresses from the inventory and the directory; dates of birth from the facts; and, since
 public issue #2, the other names the book stores (steward.services.held_names), institutions added by hand and every
 payee the book has seen. Nothing here is sent anywhere: only salted hashes leave the NAS. Identifiers made only of
-generic words are left out (ruling 4), except a person's name ("August"), which is kept as `everyday`."""
+generic words are left out (ruling 4), except a person's name ("August"), which is kept as `everyday`.
+
+A label, a name a person gives a thing (the household book's name, a set-aside, the name given to a row or rule), is not
+a person's name: it is matched with `label`, so no form of it is made only of everyday words (steward_boundary.everyday;
+Ask, 2026-11-24, when a household book named like "Family Finances" turned "our finances" into "our [name]"). People's
+own names, contacts and a parent book's name, which is the parent's, keep every part."""
 from __future__ import annotations
 
 import json
@@ -24,6 +29,7 @@ from steward.db.models import Account, Child, Institution, InventoryItem, Transa
 from steward.services.held_names import held_names
 from steward.services.plan_inputs import latest_facts
 from steward.watch.payees import payee
+from steward_boundary.everyday import all_everyday
 from steward_boundary.fingerprint import canon, tokens
 from steward_boundary.normal import plain
 from steward_boundary.vocab import generic
@@ -35,6 +41,7 @@ class Identifier:
     replacement: str
     name: bool = False   # its parts are fingerprinted and matched too
     everyday: bool = False   # a person's name made only of everyday words, kept anyway (public issue #2)
+    label: bool = False      # a name a person gave a thing: no form of only everyday words (steward_boundary.everyday)
 
 
 def dob_forms(d: date) -> list[str]:
@@ -54,6 +61,12 @@ def _generic(text: str) -> bool:
 
 
 @lru_cache(maxsize=65_536)
+def _names_nobody(text: str) -> bool:
+    """A label whose every token, in either reading, is an everyday word: it has no form, so it isn't loaded."""
+    return all(all_everyday(tokens(text, split=s)) for s in (False, True))
+
+
+@lru_cache(maxsize=65_536)
 def _form(text: str) -> str:
     return canon(tokens(text))
 
@@ -62,16 +75,19 @@ def load_identifiers(db: Session, book: BookInfo, people: Sequence[Person], dire
                      today: date) -> list[Identifier]:
     out: list[Identifier] = []
 
-    def add(text: str | None, kind: str, replacement: str, name: bool = False, everyday_ok: bool = False) -> None:
+    def add(text: str | None, kind: str, replacement: str, name: bool = False, everyday_ok: bool = False,
+            label: bool = False) -> None:
         text = plain(text or "").strip()
         everyday = False
         if len(text) < 2:
+            return
+        if label and _names_nobody(text):
             return
         if kind in ("name", "account", "institution", "payee", "address") and _generic(text):
             if not (everyday_ok and tokens(text)):
                 return
             everyday = True
-        out.append(Identifier(text, kind, replacement, name, everyday))
+        out.append(Identifier(text, kind, replacement, name, everyday, label))
 
     def add_name(full: str, replacement: str, everyday_ok: bool = True) -> None:
         # name=True: each part of 3 or more characters, or 2 letters, is matched alone too (known.py), so no part is
@@ -84,8 +100,8 @@ def load_identifiers(db: Session, book: BookInfo, people: Sequence[Person], dire
             continue
         add_name(o.label, aliases.owner(o.key))
     first = book.owner_names[0].key if book.owner_names else None
-    # "Margaret Ellis"; a household book's own name ("Ours") is a label, not a person's, so everyday words drop
-    add_name(book.name, aliases.owner(first) if not household and first else "[name]", everyday_ok=not household)
+    if not household:
+        add_name(book.name, aliases.owner(first) if first else "[name]")    # the parent's: "Margaret Ellis"
     emails: dict[int, str] = {}
     if directory is not None:
         with Session(directory) as ddb:
@@ -99,6 +115,10 @@ def load_identifiers(db: Session, book: BookInfo, people: Sequence[Person], dire
         # Every kid, removed ones too: a removed kid's name is scrubbed until the row is purged (profile spec P27).
         for c in db.scalars(select(Child).order_by(Child.birth_year, Child.id)):
             add_name(c.label, aliases.child(c.id))
+        # The book's own name is a label, not a person's ("Ours", "Family Finances"): matched whole, and alone only by
+        # the words in it that aren't everyday, such as a name ("Alex and Sam's Finances"). After the people and
+        # children, since the first identifier to claim a form keeps it: a member named in it keeps their alias.
+        add(re.sub(r"\([^)]*\)", " ", book.name), "name", "[name]", name=True, label=True)
         facts = latest_facts(db)
         for key in ("jr.dob", "spouse.dob"):
             try:
@@ -146,7 +166,7 @@ def load_identifiers(db: Session, book: BookInfo, people: Sequence[Person], dire
     # After the payees, and never one that is a payee's name: a set-aside or a name given to a row or rule is often a
     # store's ("Costco"), and that store keeps its payee alias in the question, its name in approved store rows, and
     # its approvable hash.
-    for text, kind in held_names(db):
+    for text, kind, label in held_names(db):
         if _form(text or "") not in payee_texts:
-            add(text, kind, "[payee]" if kind == "payee" else "[name]")
+            add(text, kind, "[payee]" if kind == "payee" else "[name]", label=label)
     return out

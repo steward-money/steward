@@ -5,12 +5,16 @@
 # torch and triton stay out of the uv group and come as their own pull request: deploy/gateway/torch-cpu.txt and
 # torch-rocm.txt pin the same torch by hand, with hashes from PyTorch's index, so a torch bump stays red until both are
 # regenerated (tests/test_gateway_image.py ties them to uv.lock).
+# sqlcipher3 and sqlcipher3-binary stay out too: arm64 builds the first and x86_64 installs the second, and both must
+# stay at one version (tests/test_supply_chain.py), so each gets a pull request of its own. The two pull requests fail that test until a person bumps both in one
+# of them and closes the other.
 version: 2
 updates:
   - package-ecosystem: docker
     directories:
       - /
       - /deploy/gateway
+      - /deploy/manager
       - /deploy/proxy
     schedule:
       interval: weekly
@@ -41,7 +45,7 @@ updates:
     groups:
       uv-minor-and-patch:
         update-types: [minor, patch]
-        exclude-patterns: [torch, triton]
+        exclude-patterns: [torch, triton, "sqlcipher3*"]
 
   - package-ecosystem: npm
     directory: /web

@@ -28,9 +28,21 @@ ENV_RULE = "STEWARD_ENV must be prod, test or demo. A real install uses prod."
 ALLOWED_HOSTS_RULE = ("STEWARD_ALLOWED_HOSTS must be host names or addresses separated by commas, such as "
                       "steward.lan,100.101.102.103: no https://, no port and no path.")
 # Release spec 2026-11-05, section 7: the built-in backup's settings and what a refusal says (never the value itself).
+BACKUP_DIR_SHOWN_RULE = "STEWARD_BACKUP_DIR_SHOWN must be a folder name of at most 400 characters."
+RESTORE_FROM_SHOWN_RULE = "STEWARD_RESTORE_FROM_SHOWN must be a folder name of at most 400 characters."
 BACKUP_AT_RULE = "STEWARD_BACKUP_AT must be a time like 03:00, or empty to turn the built-in backup off."
 PING_URL_RULE = ("STEWARD_BACKUP_PING_URL must be an https:// or http:// address of up to 500 characters, with no "
                  "user name or password in it.")
+
+
+def shown_folder(v, rule: str) -> str | None:
+    """A folder as the person knows it, only ever displayed: None when unset or blank, else at most 400 characters
+    with no control character; ValueError(rule) otherwise."""
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return None
+    if not isinstance(v, str) or len(v) > 400 or any(ord(c) < 32 or ord(c) == 127 for c in v):
+        raise ValueError(rule)
+    return v
 
 
 def backup_time(v: str) -> str:
@@ -66,7 +78,7 @@ class Settings(BaseSettings):
                                       hide_input_in_errors=True)   # a refused value (a ping URL, a password) is never echoed
 
     data_dir: Path
-    base_url: str
+    base_url: str = "http://localhost:8420"
     host: str = "127.0.0.1"
     port: int = 8420
     env: Literal["prod", "test", "demo"] = "prod"
@@ -86,6 +98,7 @@ class Settings(BaseSettings):
     # A batch of 50 took about 24 s on the gateway (deploy day, 2026-10-24); the wait for one batch.
     categorizer_batch_timeout_s: float = 60.0
     gateway_url: str | None = None
+    setup_window: bool = False        # STEWARD_SETUP_WINDOW: this install was made by Steward's setup window
     sync_hours: float = 6
     web_dir: Path | None = None
     simplefin_hosts: str = "bridge.simplefin.org,beta-bridge.simplefin.org"
@@ -151,6 +164,32 @@ class Settings(BaseSettings):
     def _empty_backup_dir_is_unset(cls, v):
         return None if v is None or (isinstance(v, str) and not v.strip()) else v
 
+    # STEWARD_BACKUP_DIR_SHOWN: the backup folder as the person knows it (a Windows path the manager mounted at
+    # /backups); only ever displayed. Unset or blank is none.
+    backup_dir_shown: str | None = None
+
+    @field_validator("backup_dir_shown", mode="before")
+    @classmethod
+    def _check_backup_dir_shown(cls, v):
+        return shown_folder(v, BACKUP_DIR_SHOWN_RULE)
+
+    # Simple install 3c: STEWARD_RESTORE_FROM, a folder of backups from another computer that the setup window bound
+    # read-only (at /restore-from), for a restore on a new computer before anyone has an account. Blank is unset.
+    restore_from: Path | None = None
+
+    @field_validator("restore_from", mode="before")
+    @classmethod
+    def _empty_restore_from_is_unset(cls, v):
+        return None if v is None or (isinstance(v, str) and not v.strip()) else v
+
+    # STEWARD_RESTORE_FROM_SHOWN: that folder as the person knows it; only ever displayed. Unset or blank is none.
+    restore_from_shown: str | None = None
+
+    @field_validator("restore_from_shown", mode="before")
+    @classmethod
+    def _check_restore_from_shown(cls, v):
+        return shown_folder(v, RESTORE_FROM_SHOWN_RULE)
+
     # STEWARD_BACKUP_PING_URL: an address pinged after each scheduled backup; empty is none.
     backup_ping_url: str = ""
 
@@ -190,6 +229,10 @@ class Settings(BaseSettings):
     @property
     def backups_dir(self) -> Path:
         return self.backup_dir if self.backup_dir is not None else self.data_dir / "backups"
+
+    @property
+    def backups_dir_label(self) -> str:
+        return self.backup_dir_shown if self.backup_dir_shown is not None else str(self.backups_dir)
 
     @property
     def books_dir(self) -> Path:

@@ -5,10 +5,10 @@ const names = { jr: 'JR', spouse: 'Alex', joint: 'Joint' };
 
 describe('earlier values', () => {
   it('lists the facts each section writes, with plain labels', () => {
-    expect(sectionFacts('home', names)!.map((f) => f.key)).toEqual(['home.value_cents', 'mortgage.rate_bp', 'mortgage.payment_cents', 'mortgage.payoff_date']);
+    expect(sectionFacts('home', names)!.map((f) => f.fact)).toEqual(['home.value_cents', 'mortgage.rate_bp', 'mortgage.payment_cents', 'mortgage.payoff_date']);
     expect(sectionFacts('you', names)!.map((f) => f.label).slice(0, 4)).toEqual(["JR's birthday", "Alex's birthday", 'State', 'Filing status']);
     expect(sectionFacts('you', names)![4].label).toBe("JR's yearly salary, before deductions");
-    expect(sectionFacts('benefits', names)!.map((f) => f.key)).toEqual(['health.premium_cents']);
+    expect(sectionFacts('benefits', names)!.map((f) => f.fact)).toEqual(['health.premium_cents']);
     expect(sectionFacts('banks', names)).toBeNull();
     expect(sectionFacts('kids', names)).toBeNull();
   });

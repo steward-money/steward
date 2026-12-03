@@ -1,7 +1,7 @@
 """Open-source evaluation 6.6: security headers on every answer, and a CSP on the page.
 - nosniff and no-referrer: every answer;
 - HSTS: only over HTTPS;
-- the CSP and COOP: HTML only, never on JSON, scripts or downloads;
+- the CSP and COOP: HTML only, never on JSON, scripts or downloads, except the service worker's own CSP on /sw.js;
 - a route's own header is never doubled or replaced."""
 import base64
 import gzip
@@ -13,7 +13,7 @@ from pathlib import Path
 from fastapi import FastAPI, Response
 from fastapi.testclient import TestClient
 
-from steward.api.headers import TRUSTED_TYPES_POLICY, SecurityHeaders, content_security_policy
+from steward.api.headers import TRUSTED_TYPES_POLICIES, SecurityHeaders, content_security_policy
 from steward.api.hosts import HostCheck
 from steward.api.limits import BodyLimit
 from steward.api.origin import SameOrigin
@@ -131,7 +131,8 @@ def test_the_page_requires_trusted_types_turns_off_device_features_refuses_frame
     with TestClient(create_app(settings, books), base_url=BASE) as c:
         page, api = c.get("/transactions"), c.get("/api/health")
     csp = page.headers["content-security-policy"]
-    for d in ("require-trusted-types-for 'script'", f"trusted-types {TRUSTED_TYPES_POLICY}",
+    assert TRUSTED_TYPES_POLICIES == ("celebrate", "sw")
+    for d in ("require-trusted-types-for 'script'", "trusted-types celebrate sw",
               "report-uri /api/csp-report", "report-to csp"):
         assert f"; {d}" in csp, d
     assert page.headers["x-frame-options"] == "DENY"
@@ -145,6 +146,30 @@ def test_the_page_requires_trusted_types_turns_off_device_features_refuses_frame
         assert name not in api.headers, name
 
 
-def test_the_policy_name_is_the_one_celebrate_ts_creates():
-    source = (WEB / "src/celebrate/celebrate.ts").read_text(encoding="utf-8")
-    assert f"createPolicy('{TRUSTED_TYPES_POLICY}'" in source
+def test_the_policy_names_are_the_ones_the_page_creates():
+    """Each name in trusted-types is a policy the page makes: celebrate for the moments' SVG, sw for the service
+    worker's address (simple install spec C9)."""
+    makers = {"celebrate": ("src/celebrate/celebrate.ts", ("createPolicy('celebrate'",)),
+              "sw": ("src/lib/serviceWorker.ts", ("export const SW_POLICY = 'sw';", "createPolicy(SW_POLICY,"))}
+    assert set(makers) == set(TRUSTED_TYPES_POLICIES)
+    for name, (path, needles) in makers.items():
+        source = (WEB / path).read_text(encoding="utf-8")
+        for needle in needles:
+            assert needle in source, (name, needle)
+
+
+def test_the_worker_gets_its_own_policy(settings, books, tmp_path):
+    """/sw.js is a script, so it gets none of the page's headers, but a worker runs under the CSP its own script
+    arrives with: default-src 'self', so it can reach only Steward. Served no-cache like any root file, so an update
+    reaches the browser."""
+    settings.web_dir = _dist(tmp_path)
+    (settings.web_dir / "sw.js").write_text("self.addEventListener('fetch', () => {});")
+    (settings.web_dir / "favicon.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'/>")
+    with TestClient(create_app(settings, books), base_url=BASE) as c:
+        worker, icon = c.get("/sw.js"), c.get("/favicon.svg")
+    assert worker.status_code == 200
+    assert worker.headers["content-security-policy"] == "default-src 'self'"
+    assert worker.headers["cache-control"] == "no-cache"
+    for name in ("cross-origin-opener-policy", "x-frame-options", "permissions-policy"):
+        assert name not in worker.headers, name
+    assert "content-security-policy" not in icon.headers

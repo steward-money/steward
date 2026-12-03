@@ -6,12 +6,26 @@ Two paths (Task 2.5, the Task 3 security review):
   text field. present.py's masking invariant with NO keep-list: at most 4 digits in all, and a number spelled out in
   words, wholly or in part, is "[number]" as on the question path. Amounts and dates reach
   Claude only as typed tool fields. mask_numbers() repeats steward.inventory.present's (this package can't import
-  steward; tests/advisor/test_text_parity.py keeps them equal) and stored_text() is the same rule.
+  steward; tests/advisor/test_text_parity.py keeps them equal) and stored_text() is the same rule. Two tokens, a
+  digit word and a digit group, with more than 4 digits in all are a number here (the question path asks for 3), and
+  a keep-list amount is a token of a chain as on the question path, so this path is never the weaker.
 - The question path (question_edits, question_text, is_question_safe): only the person's own typed question, and
-  Steward's own prompt and per-turn context. The keep-list stays, tightened: alias digits count as kept only for
-  aliases the NAS issued this turn; three or more numeric tokens joined by nothing but separators or punctuation
-  are one number, so none of them is kept; and a run whose digits, ignoring separators, pass Luhn at 13 to 19
-  digits or contain a known identifier's number is masked whatever the keep-list says.
+  Steward's own prompt and per-turn context. The keep-list stays, tightened:
+  - alias digits count as kept only for aliases the NAS issued this turn;
+  - three or more numeric tokens joined by nothing but separators or punctuation are one number, so none of them is
+    kept;
+  - digit groups joined by spaces, dashes, dots, slashes or parentheses are one number whose digits are counted
+    together (4 in all are kept whole: "4.5", "12-34"; more are cut to the last 4);
+  - a spoken gap ("and", "then", "dash") joins a chain only beside a digit word with another digit token beyond it
+    (see _chains), never through an amount, percentage, year or comma number;
+  - a year-like group (1900 to 2100) keeps its exemption alone or after a word, but beside a group of 3 digits or more
+    that is not a year it is one number with it (two years side by side stay years, and a tax form's number is exempt
+    only right after the year with one space: "the 2024 1099");
+  - a lone digit word joins digit groups across two spoken gaps only with "dash" in one of them or for "oh";
+  - a run whose digits, ignoring separators, pass Luhn at 13 to 19 digits or contain a known identifier's number is
+    masked whatever the keep-list says (a held number is also found across spoken gaps, through any token).
+  - Optional keep rules (_EXTRA_KEEP), each only when the token stands alone: a plain amount with two decimals and up
+    to 5 digits before the point, a percentage with 3 decimals, a month and year, a fiscal-year pair.
 
 Every rule here matches on the canonical normal form (normal.view) and makes its edits on the plain text. An edit
 function given a string insists that it is already plain; given a View it uses the View's plain text."""
@@ -37,14 +51,47 @@ MASK = "•"
 # digits aren't here: they are kept only where aliases.protected_spans finds an issued alias.
 KEEP_RE = re.compile("|".join([
     r"-?\$(?:\d{1,3}(?:,\d{3}){1,3}(?!\d|,\d)|\d{1,4}(?!\d|,\d))(?:\.\d{1,2}(?!\d))?(?:\s?[km](?![\w]))?",  # $12,345.67
-    r"(?<![\w.,])\d{1,3}(?:,\d{3}){1,3}\s(?:dollars|usd)\b",                              # 12,000 dollars
-    r"(?<![\w.,])\d{1,3}(?:\.\d{1,2})?\s?%",                                            # 12.5%
-    r"(?<![\w.,])\d{1,3}(?:,\d{3}){1,2}(?:\.\d{1,2})?(?![\d,])",                        # 1,234,567
-    r"(?<!\d[/.-])(?<![\w])(?:19\d{2}|20\d{2}|2100)(?![\w]|[/.-]\d)",                   # 1999, 2026 (not in a date)
+    r"(?<![\w.,•])\d{1,3}(?:,\d{3}){1,3}\s(?:dollars|usd)\b",                              # 12,000 dollars
+    r"(?<![\w.,•])\d{1,3}(?:\.\d{1,2})?\s?%",                                            # 12.5%
+    r"(?<![\w.,•])\d{1,3}(?:,\d{3}){1,2}(?:\.\d{1,2})?(?![\d,])",                        # 1,234,567
+    r"(?<!\d[/.-])(?<![\w•])(?:19\d{2}|20\d{2}|2100)(?![\w]|[/.-]\d)",                   # 1999, 2026 (not in a date)
 ]), re.IGNORECASE)
+# Optional keep rules for ordinary amounts and dates written without a "$" (kept only when the token stands alone: no
+# other digit group beside it across spaces, dashes, dots, slashes or parentheses): a plain amount with exactly two
+# decimals and at most 5 digits before the point, a percentage with 3 decimals, a month and year ("11/2025", "2026-03") and a fiscal-year pair ("2025-26").
+_EXTRA_KEEP = [
+    re.compile(r"(?<![\w.,•$/-])\d{1,5}\.\d{2}(?![\w]|[.,]\d)"),
+    re.compile(r"(?<![\w.,•$/-])\d{1,3}\.\d{3}\s?%"),
+    re.compile(r"(?<![\w.,•/-])(?:0?[1-9]|1[0-2])[/-](?:19\d{2}|20\d{2}|2100)(?![\w]|[/.-]\d)"),
+    re.compile(r"(?<![\w.,•/-])(?:19\d{2}|20\d{2}|2100)-(?:0[1-9]|1[0-2])(?![\w]|[/.-]\d)"),
+    re.compile(r"(?<![\w.,•/-])((?:19|20)\d{2})-(\d{2})(?![\w]|[/.-]\d)"),
+]
 _RUN = re.compile(r"•(?:[^\w•]*•)*")
 _JOINERS = frozenset(" -./()")       # not "•": masking may close up the text around one (see question_edits)
 CHAIN = 3                     # this many numeric tokens with no word between them are one number
+
+
+def _alone(text: str, s: int, e: int) -> bool:
+    """No other digit group beside s:e across only spaces, dashes, dots, slashes or parentheses."""
+    i = s
+    while i > 0 and text[i - 1] in _JOINERS:
+        i -= 1
+    j = e
+    while j < len(text) and text[j] in _JOINERS:
+        j += 1
+    return not ((i < s and i > 0 and text[i - 1].isdigit()) or (j > e and j < len(text) and text[j].isdigit()))
+
+
+def _extra_keep(n: str) -> list[tuple[int, int]]:
+    """Where the optional keep rules keep a token that stands alone."""
+    out = []
+    for k, rx in enumerate(_EXTRA_KEEP):
+        for m in rx.finditer(n):
+            if k == 4 and (int(m.group(1)) + 1) % 100 != int(m.group(2)):
+                continue
+            if _alone(n, m.start(), m.end()):
+                out.append((m.start(), m.end()))
+    return out
 ISO_DATE_RE = re.compile(r"[0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])")
 ISO_MONTH_RE = re.compile(r"[0-9]{4}-(?:0[1-9]|1[0-2])")
 
@@ -96,8 +143,11 @@ def stored_edits(text: str | View) -> list[Edit]:
     v = as_view(text)
     n = v.norm
     counted = [i for i, c in enumerate(n) if c.isdigit()]
-    runs = [(m.start(), m.end()) for m in re.finditer(r"\d+", n)]
-    words = _number_words(v, [c for c in _chains(n, runs + _word_tokens(n)) if _mixed_number(n, c, frozenset())])
+    # A keep-list amount with its own suffix ("$12 k", "12,000 dollars") is one token here as on the question path,
+    # whose chains run through it; the stored path keeps none of it but must see the same chains (never weaker).
+    kept = [*(m.span() for m in KEEP_RE.finditer(n)), *_extra_keep(n)]
+    runs = kept + [(m.start(), m.end()) for m in re.finditer(r"\d+", n) if not overlaps(m.start(), m.end(), kept)]
+    words = _number_words(v, [c for c in _chains(n, runs + _word_tokens(n), keep_blocks=False) if _mixed_number(n, c, frozenset(), stored=True)])
     return merge(_mask(v, counted) + words + spelled_edits(v))
 
 
@@ -110,36 +160,72 @@ def is_stored_safe(text: str) -> bool:
     return isinstance(text, str) and plain(text) == text and not stored_edits(text)
 
 
-def _small_on_its_own(text: str, s: int, e: int) -> bool:
-    """1 to 3 digits with no letter touching them and no other digits joined to them by spaces, dashes, dots, slashes
-    or parentheses: an age, a count, a day (ruling 26). "714 555 0102" is one number; "7, 9 and 12" are three."""
-    if e - s > 3:
-        return False
-    if (s > 0 and (text[s - 1].isalnum() or text[s - 1] == "_")) or (e < len(text) and (text[e].isalnum() or text[e] == "_")):
-        return False
-    i = s - 1
-    while i >= 0 and text[i] in _JOINERS:
-        i -= 1
-    if i < s - 1 and i >= 0 and text[i].isdigit():
-        return False
+def _small_runs(text: str) -> set[tuple[int, int]]:
+    """The digit runs that are kept as small (ruling 26): an age, a count, a day, "4.5", "6.25", "12-34". Digit runs
+    joined by nothing but spaces, dashes, dots, slashes or parentheses are ONE number, and the 4-digit cap applies to
+    its combined digit count: a run alone is kept at 1 to 3 digits, a joined number at 4 digits or fewer in all. A run
+    with a letter or underscore touching it is not small and does not join its neighbours. "714 555 0102" and
+    "100-2000" are not small; "7, 9 and 12" are three numbers. One pass: each joined number's total is computed once."""
+    small: set[tuple[int, int]] = set()
+    group: list[tuple[int, int]] = []
+
+    def close() -> None:
+        if group and sum(e - s for s, e in group) <= (3 if len(group) == 1 else DIGIT_LIMIT):
+            small.update(group)
+        group.clear()
+
+    for m in re.finditer(r"\d+", text):
+        s, e = m.start(), m.end()
+        if (s > 0 and (text[s - 1].isalnum() or text[s - 1] == "_")) or (e < len(text) and (text[e].isalnum() or text[e] == "_")):
+            close()
+        elif group and s > group[-1][1] and all(c in _JOINERS for c in text[group[-1][1]:s]):
+            group.append((s, e))
+        else:
+            close()
+            group.append((s, e))
+    close()
+    return small
+
+
+_YEAR = re.compile(r"(?:19\d{2}|20\d{2}|2100)")
+
+
+def _year_chained(text: str, s: int, e: int) -> bool:
+    """A year-like group at s:e with a group of 3 or more digits right beside it, only spaces, dashes, dots, slashes or
+    parentheses between: "1234 2026", "2026 - 1234", "1099 2026", "2026 (1099)". Then the pair is one number, not a
+    year. Not when the other group is a year too ("2025 2026 budget"), and not for a tax form's number right after the
+    year with one space ("the 2024 1099")."""
     j = e
     while j < len(text) and text[j] in _JOINERS:
         j += 1
-    return not (j > e and j < len(text) and text[j].isdigit())
+    k = j
+    while k < len(text) and text[k].isdigit():
+        k += 1
+    if (j > e and k - j >= 3 and not (k < len(text) and (text[k].isalpha() or text[k] == "_"))
+            and not _YEAR.fullmatch(text[j:k]) and not (text[e:j] == " " and text[j:k] in _FORM_NUMBERS)):
+        return True
+    i = s
+    while i > 0 and text[i - 1] in _JOINERS:
+        i -= 1
+    h = i
+    while h > 0 and text[h - 1].isdigit():
+        h -= 1
+    return (i < s and i - h >= 3 and not (h > 0 and (text[h - 1].isalpha() or text[h - 1] == "_"))
+            and not _YEAR.fullmatch(text[h:i]))
 
 
 _DIGIT_WORDS = {w: str(i) for i, w in enumerate("zero one two three four five six seven eight nine".split())} | {"oh": "0"}
 _DIGIT_WORD = rf"(?:{'|'.join(_DIGIT_WORDS)})"
 # Five or more digits spelled out in words (ruling 28), matched on the normal form. It moved here from the NAS's exact
 # pass (privacy approach review, 2026-10-24) so the gateway's text check and the fingerprints hold without the NAS.
-# Between two digit words: any stretch with no letter or digit in it, as between the digits of one number, and at most
-# one spoken joining word, which dictation writes (final review F2: "nine zero zero / one two / three four five six",
+# Between two digit words: any stretch with no letter or digit in it, as between the digits of one number, and a run of
+# spoken joining words, which dictation writes (final review F2: "nine zero zero / one two / three four five six",
 # "nine zero zero and one two three four five six").
 # A mask "•" stands where digits were, so it is neither a separator nor a word boundary: a digit word touching a
 # letter, a digit or a mask is part of another word, and masking a digit beside or between digit words ("2026nine" to
 # "•nine", "one then 1 two" to "one then • two") can't make a new number on a second pass.
 _SEP = r"(?:[^\w•]|_)+"
-_JOIN = rf"{_SEP}(?:(?:and|then|dash){_SEP})?"
+_JOIN = rf"{_SEP}(?:(?:and|then|dash){_SEP})*"
 _EDGE = r"(?:[^\W_]|•)"
 SPELLED_RE = re.compile(rf"(?<!{_EDGE}){_DIGIT_WORD}(?:{_JOIN}{_DIGIT_WORD}){{4,}}(?!{_EDGE})", re.IGNORECASE)
 _DIGIT_WORD_RE = re.compile(rf"(?<!{_EDGE}){_DIGIT_WORD}(?!{_EDGE})", re.IGNORECASE)
@@ -158,14 +244,59 @@ def _word_tokens(n: str, protected: list[tuple[int, int]] | None = None) -> list
             if not (protected and overlaps(m.start(), m.end(), protected))]
 
 
-def _chains(n: str, tokens: list[tuple[int, int]]) -> list[list[tuple[int, int]]]:
-    """Tokens joined by nothing but separators or punctuation (no letter between them) are one chain."""
+_SPOKEN_GAP = re.compile(rf"{_SEP}(?:(?:and|then|dash){_SEP})+")
+
+
+def _chains(n: str, tokens: list[tuple[int, int]], spoken: str = "words",
+            keep_blocks: bool = True) -> list[list[tuple[int, int]]]:
+    """Tokens joined by nothing but separators or punctuation (no letter between them) are one chain.
+
+    A spoken gap (separators and one or more joining words "and", "then", "dash") joins two tokens only in a narrow
+    case, so that a list of amounts, years or percentages followed by "and two ..." stays a list:
+    - never through a keep-list token (an amount, percentage, year or comma number) on either side (unless
+      keep_blocks=False, below);
+    - when both are digit words, or when the digit word has another digit token (word or group) on its far side,
+      joined to it with no letter between: "zero and zero", "nine zero zero and 12 3456", not "7 and one" or
+      "$40, $60 and one more".
+    - a lone digit word also joins when its far neighbour is reached through another spoken gap and is a digit group
+      that is not a keep-list token, but only when one of the two gaps holds "dash" or the word is "oh": "0102 and oh
+      dash 481", "481 dash nine and then 481". "1500, then zero, then 300" is a balance history and stays a list.
+    spoken="all" (the known-number check and the fingerprints) also joins two digit groups across a spoken gap, and
+    nothing is masked unless the joined digits are a held number. keep_blocks=False lets a spoken gap join through a
+    keep-list token too; both callers of spoken="all" pass it (a held number is found around an amount or a year), and
+    so does the stored path (it keeps nothing, and its second pass sees masks where amounts were)."""
+    keep = bytearray(len(n))
+    if keep_blocks and len(tokens) > 1:
+        for s0, e0 in [*(m.span() for m in KEEP_RE.finditer(n)), *_extra_keep(n)]:
+            keep[s0:e0] = b"\x01" * (e0 - s0)
+    ts = sorted(tokens)
+
+    def kept(t: tuple[int, int]) -> bool:
+        return bool(keep[t[0]]) or bool(keep[t[1] - 1])
+
+    def plain_gap(a: tuple[int, int], b: tuple[int, int]) -> bool:
+        return not any(c.isalpha() for c in n[a[1]:b[0]])
+
     chains: list[list[tuple[int, int]]] = []
-    for t in sorted(tokens):
-        if chains and not any(c.isalpha() for c in n[chains[-1][-1][1]:t[0]]):
-            chains[-1].append(t)
-        else:
-            chains.append([t])
+    for i, t in enumerate(ts):
+        if chains:
+            last = chains[-1][-1]
+            gap = n[last[1]:t[0]]
+            if not any(c.isalpha() for c in gap):
+                chains[-1].append(t)
+                continue
+            if _SPOKEN_GAP.fullmatch(gap) and not kept(last) and not kept(t):
+                lw, tw = _is_word(n, last), _is_word(n, t)
+                before = chains[-1][-2] if len(chains[-1]) > 1 else None
+                after = ts[i + 1] if i + 1 < len(ts) else None
+                if (spoken == "all" or (lw and tw) or (lw and before is not None and not kept(before))
+                        or (tw and after is not None and not kept(after)
+                        and (plain_gap(t, after)
+                             or (not _is_word(n, after) and _SPOKEN_GAP.fullmatch(n[t[1]:after[0]])
+                                 and ("dash" in gap or "dash" in n[t[1]:after[0]] or n[t[0]:t[1]] == "oh"))))):
+                    chains[-1].append(t)
+                    continue
+        chains.append([t])
     return chains
 
 
@@ -178,13 +309,14 @@ def _chain_digits(n: str, chain: list[tuple[int, int]]) -> str:
                    for s, e in chain)
 
 
-def _mixed_number(n: str, chain: list[tuple[int, int]], known: Collection[str]) -> bool:
+def _mixed_number(n: str, chain: list[tuple[int, int]], known: Collection[str], stored: bool = False) -> bool:
     """A chain of digit words and numbers that is one number: three or more tokens holding more than 4 digits in
-    all, digits passing Luhn at 13 to 19, or a known identifier's number. A chain of words alone is SPELLED_RE's."""
+    all (on the stored path two tokens, a digit word and a group: "zero 0000"), digits passing Luhn at 13 to 19, or a
+    known identifier's number. A chain of words alone is SPELLED_RE's."""
     if not any(_is_word(n, t) for t in chain) or all(_is_word(n, t) for t in chain):
         return False
     digits = _chain_digits(n, chain)
-    return ((len(chain) >= CHAIN and len(digits) > DIGIT_LIMIT) or (13 <= len(digits) <= 19 and luhn(digits))
+    return ((len(chain) >= (2 if stored else CHAIN) and len(digits) > DIGIT_LIMIT) or (13 <= len(digits) <= 19 and luhn(digits))
             or any(k in digits for k in known))
 
 
@@ -206,12 +338,15 @@ def _number_words(v: View, chains: list[list[tuple[int, int]]]) -> list[Edit]:
 def spelled_digits(norm: str) -> list[str]:
     """The digits of each number written in words in a normal-form text: every spelled run ("nine zero zero one two"
     is "90012") and every chain of digit words and numbers with more than 4 digits in all ("nine zero zero 12 3456"
-    is "900123456"), the fingerprints' view of what the text rule calls a number."""
+    is "900123456"), and digit groups joined across "and" or "then" ("714 and 555 and 0102"), the fingerprints' view of
+    what the text rule calls a number. A group joined across a spoken word only ever matters against a held number."""
     out = ["".join(_DIGIT_WORDS[w.casefold()] for w in _DIGIT_WORD_RE.findall(m.group())) for m in SPELLED_RE.finditer(norm)]
     runs = [(m.start(), m.end()) for m in re.finditer(r"\d+", norm)]
-    for chain in _chains(norm, runs + _word_tokens(norm)):
-        if any(_is_word(norm, t) for t in chain) and not all(_is_word(norm, t) for t in chain):
-            digits = _chain_digits(norm, chain)
+    for chain in _chains(norm, runs + _word_tokens(norm), spoken="all", keep_blocks=False):
+        words = [_is_word(norm, t) for t in chain]
+        spoken = any(c.isalpha() for a, b in zip(chain, chain[1:]) for c in norm[a[1]:b[0]])
+        if len(chain) > 1 and not all(words) and (any(words) or spoken):
+            digits = _chain_digits(norm, chain)      # digit groups across "and" or "then" too: a held number, dictated
             if len(digits) > DIGIT_LIMIT:
                 out.append(digits)
     return out
@@ -243,16 +378,23 @@ def _question_once(v: View, issued: Collection[str], known: Collection[str]) -> 
         kept[s:e] = b"\x01" * (e - s)
     tokens: list[tuple[int, int]] = []
     for m in KEEP_RE.finditer(n):
+        if _YEAR.fullmatch(m.group()) and _year_chained(n, m.start(), m.end()):
+            continue            # a year beside another group of 3 digits or more is one number: counted, not kept
         if not overlaps(m.start(), m.end(), protected):
             kept[m.start():m.end()] = b"\x01" * (m.end() - m.start())
             tokens.append((m.start(), m.end()))
+    for s0, e0 in _extra_keep(n):
+        if not overlaps(s0, e0, protected) and not any(kept[s0:e0]):
+            kept[s0:e0] = b"\x01" * (e0 - s0)
+            tokens.append((s0, e0))
+    small = _small_runs(n)
     i = 0
     while i < len(n):
         if n[i].isdigit() and not kept[i]:
             j = i
             while j < len(n) and n[j].isdigit() and not kept[j]:
                 j += 1
-            if _small_on_its_own(n, i, j):
+            if (i, j) in small:
                 kept[i:j] = b"\x01" * (j - i)
             tokens.append((i, j))
             i = j
@@ -273,6 +415,14 @@ def _question_once(v: View, issued: Collection[str], known: Collection[str]) -> 
                 continue
         for s, e in nums:
             kept[s:e] = bytes(e - s)
+    if known:       # a held number written across "and" or "then", or around an amount or year: masked only when the
+        for chain in _chains(n, tokens + _word_tokens(n, protected), spoken="all", keep_blocks=False):   # digits are held
+            if len(chain) > 1 and any(k in _chain_digits(n, chain) for k in known):
+                for s0, e0 in chain:
+                    if not _is_word(n, (s0, e0)):
+                        kept[s0:e0] = bytes(e0 - s0)
+                if any(_is_word(n, t) for t in chain):
+                    numbers.append(chain)
     return _mask(v, [i for i, c in enumerate(n) if c.isdigit() and not kept[i]]) + _number_words(v, numbers)
 
 
@@ -395,7 +545,7 @@ _KILL = frozenset("and but so or did does do can could should would will because
                   "then".split())          # a new clause: a password word's value isn't after one
 _KILL_AFTER_COMMA = frozenset("and but so or".split())   # "for checking and savings is ..." is one clause
 _GIVE = frozenset("use try type enter".split())         # "My password. Use fluffy."
-_JOINERS = frozenset("then and dash".split())                        # inside a spoken number
+_SPOKEN_JOINERS = frozenset("then and dash".split())                        # inside a spoken number
 _DETERMINERS = frozenset("my the our your his her their a".split())
 _BEFORE_STOP = _NOT_A_VALUE | _KILL | _FILLER | _MARKERS | frozenset("use used using chose picked made set".split())
 _AFTER_OK = frozenset("for on at with to now too everywhere right".split())
@@ -413,6 +563,7 @@ _UNIT_HYPHEN_RE = re.compile(r"\d+-(?:digit|character|letter|day|week|month|year
 _YEAR_RE = re.compile(r"(?:19|20)\d{2}")
 _YEAR_AFTER = frozenset("in since from until till before after by of during for through thru and".split())
 _FORMS = frozenset("1099 1098 1040 1095 1065 1120 1031 529 401k 403b 457 457b w-2 w2 w-4 w4 w-9 w9".split())
+_FORM_NUMBERS = frozenset(f for f in _FORMS if f.isdigit())
 _FORM_BEFORE = frozenset("form forms the a my our your schedule file filed on for".split())
 _FORM_AFTER = frozenset("form forms return returns exchange plan plans account accounts".split())
 _STRIP = "\"'()[]{}<>.,;:!?=#“”‘’«»"
@@ -555,7 +706,7 @@ def _secret_after(n: str, toks: list, kind: str, marker: bool, changing: bool) -
                 num = _number(n, toks, i, place) if kind != "weak" or marker or words == 1 or runs.run else None
                 if num:
                     runs.add(s, e, *num, forced=place == 2)
-                elif not (core in _JOINERS and runs.run):
+                elif not (core in _SPOKEN_JOINERS and runs.run):
                     runs.close()
             counting = core in _UNITS or core in ("one", "long") or _UNIT_HYPHEN_RE.fullmatch(core) or (
                 core.isdigit() and len(core) <= 2 and _core(n, toks, i + 1) in _UNITS)  # "is a 4-digit one, 5821"
@@ -634,7 +785,7 @@ def _secret_before(n: str, toks: list, after: list, kind: str) -> list[tuple[int
         num = _number(n, toks, k, place)
         if num:
             runs.add(*toks[k][1:], *num)
-        elif not (cores[w] in _JOINERS and runs.run):
+        elif not (cores[w] in _SPOKEN_JOINERS and runs.run):
             runs.close()
     runs.close()
     if kind == "pass":

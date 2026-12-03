@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from steward.api.auth import require_current_password
+from steward.api.hosts import host_name, the_host
 from steward.auth import cookies, devices, passkeys as pk, sessions, users
 from steward.auth.ratelimit import PASSKEY_OPTIONS, limit
 from steward.db.directory_models import Passkey, User
@@ -25,6 +26,9 @@ UNCHECKED = {"error": "That passkey couldn't be checked. Try again."}
 UNKNOWN = {"error": "That passkey isn't registered any more. Sign in with your password and add it again.",
            "code": "unknown_credential"}
 NOT_YOURS = {"error": "That passkey isn't on your account."}
+# Simple install project 5: a passkey binds to the host it was made at, so one made at localhost, once the address is
+# the tailnet name, would sign in nowhere the phone goes. Passkeys are offered and made only at the base URL's host.
+NOT_HERE = "Passkeys work at {address}, on the device that will use them."
 
 
 class RegisterVerifyIn(BaseModel):
@@ -47,6 +51,23 @@ def _store(request: Request) -> pk.ChallengeStore:
     return request.app.state.challenges
 
 
+def here(request: Request) -> bool:
+    """Whether this request came to the host passkeys bind to: the base URL's (Host's name only, as api/hosts.py
+    compares it; a request with two Host headers is nowhere)."""
+    return host_name(the_host(request.scope["headers"])) == _rp(request).rp_id
+
+
+def _only_here(request: Request) -> None:
+    if not here(request):
+        raise HTTPException(409, detail={"error": NOT_HERE.format(address=_rp(request).origin), "code": "not_here"})
+
+
+@router.get("/here")
+def passkeys_here(request: Request):
+    """Whether this page can make and use passkeys, and the address where it can. No sign-in: Login asks first."""
+    return {"here": here(request), "address": _rp(request).origin}
+
+
 def _out(p: Passkey) -> dict:
     return {"id": p.id, "label": p.label, "created_at": p.created_at.isoformat()}
 
@@ -58,6 +79,7 @@ class RegisterOptionsIn(BaseModel):
 @router.post("/register/options")
 def register_options(body: RegisterOptionsIn, request: Request, me: User = Depends(current_user),
                      db: Session = Depends(directory_db)):
+    _only_here(request)     # before the password, so a try away from the passkey host isn't charged
     require_current_password(request, db, me, body.current_password, now())
     existing = db.scalars(select(Passkey).where(Passkey.user_id == me.id)).all()
     options_json, challenge = pk.registration_options(_rp(request), me, existing)
@@ -67,6 +89,7 @@ def register_options(body: RegisterOptionsIn, request: Request, me: User = Depen
 @router.post("/register/verify", status_code=201)
 def register_verify(body: RegisterVerifyIn, request: Request, me: User = Depends(current_user),
                     db: Session = Depends(directory_db)):
+    _only_here(request)     # first, so a call at another address neither spends the challenge nor verifies
     found = _store(request).pop(body.challenge_id, "register")
     if found is None or found[1] != me.id:
         raise HTTPException(400, detail=EXPIRED)
@@ -106,14 +129,20 @@ def delete_passkey(pid: int, request: Request, me: User = Depends(current_user),
     return {"accepted": pk.accepted(_rp(request), me, list(left))}
 
 
-@router.post("/login/options", dependencies=[Depends(limit("passkey-options", PASSKEY_OPTIONS))])
+_options_limit = limit("passkey-options", PASSKEY_OPTIONS)
+
+
+@router.post("/login/options")
 def login_options(request: Request):
+    _only_here(request)     # before the limit, so a try away from the passkey host doesn't spend the budget
+    _options_limit(request)
     options_json, challenge = pk.authentication_options(_rp(request))
     return {"options": json.loads(options_json), "challenge_id": _store(request).put(challenge, "login", None)}
 
 
 @router.post("/login/verify")
 def login_verify(body: LoginVerifyIn, request: Request, response: Response, db: Session = Depends(directory_db)):
+    _only_here(request)     # first, so a call at another address neither spends the challenge nor mints a session
     found = _store(request).pop(body.challenge_id, "login")
     if found is None:
         raise HTTPException(400, detail=EXPIRED)

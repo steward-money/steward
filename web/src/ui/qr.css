@@ -1,0 +1,6 @@
+/* Ink on white in both themes (a scanner needs the contrast); the card around the code keeps the theme. */
+.qr {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}

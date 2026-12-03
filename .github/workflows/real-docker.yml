@@ -1,0 +1,124 @@
+# The real-Docker pass: the part of the real-machine pass a runner can do (docs/private/release-gate.md, project 8).
+# Like pdf-sandbox.yml it has no public-repo guard, so it runs in a private copy: the upgrade from 0.1.2, the restores
+# and the setup window need a Docker daemon, and the desk this is written on runs a live Steward and never runs Docker
+# for a test. JR approved it and its minutes on 2026-11-29. It is kept narrow (tests/test_workflows.py holds it to
+# this): ubuntu-24.04 for every job that touches Docker, and one windows-latest job that runs no Docker at all; a
+# manual start, or a pull request that touches the deploy files, the Dockerfile, the manager, the driver or this file;
+# 30 minutes a job; contents: read; no secret, no upload, no push, no login.
+#
+# Stage 1 builds Steward's images on the runner from this checkout. Stage 2 (the `release` job) runs the manager's own
+# flows against a release's signed images and needs `release_tag`: a run without one says so and ends green.
+# The driver is tests/real_docker (python3 -m tests.real_docker <scenario>), standard library only.
+name: real-docker
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Stage 2: the release to run the manager's flows against, like v0.2.0-rc.1. Empty: stage 1 only."
+        required: false
+        default: ""
+        type: string
+      next_tag:
+        description: "Stage 2: a newer release to update to, like v0.2.0-rc.2. Empty: no update."
+        required: false
+        default: ""
+        type: string
+  pull_request:
+    paths:
+      - "deploy/**"
+      - "Dockerfile"
+      - "src/steward_manager/**"
+      - "tests/real_docker/**"
+      - ".github/workflows/real-docker.yml"
+permissions:
+  contents: read
+concurrency:
+  group: real-docker-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  # The quick start by hand, timed; the password reset; a full disk at Start.
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The full disk needs a Docker daemon whose disk can fill up without filling the runner's: a second dockerd, in
+      # a container, with a 128 MB loop disk for its data. A daemon in a container needs --privileged (it mounts
+      # cgroups and overlay filesystems and sets up its own network), so that one container gets it and nothing else
+      # does: only this job is given the image to run that way, the driver starts it in one place
+      # (stage1._full_disk) and removes it before the control runs, and nothing of Steward's runs privileged. The
+      # runner is thrown away after the job. The image is Docker's own, pinned by digest: the index of
+      # docker:29.10.1-dind as Docker Hub listed it on 2026-11-29, the one `docker:dind` gave run 46370368709.
+      - name: The quick start, the password reset and a full disk
+        env:
+          SMALL_DAEMON_IMAGE: docker:29.10.1-dind@sha256:788c403e819858c41171119a6fa32ac79431d3ea5b50596a9712a5a7db5a1679
+        run: python3 -m tests.real_docker install
+
+  # A backup to a folder, steward restore and its Undo, a restore cut off, and the restore on a new computer.
+  books:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Backups and restore through Steward's own commands
+        run: python3 -m tests.real_docker books
+
+  # The published, signed 0.1.2 with 0.1.2's own compose.yml and a bind-mounted ./data, then this checkout's.
+  upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [lan, domain, tailscale, gateway]
+    steps:
+      # The whole history: 0.1.2's deploy folder is read from its commit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: The upgrade from 0.1.2
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: python3 -m tests.real_docker upgrade "$VARIANT"
+
+  # The pasted line in Windows PowerShell 5.1, PowerShell 7 and Command Prompt, against a stand-in docker.exe built
+  # there. No real Docker runs on Windows.
+  pasted-line:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ">=0.9,<0.10"
+      # The manager's own dependency group and nothing of Steward's, as its image installs it.
+      - run: uv sync --frozen --no-dev --only-group manager --no-install-project
+      - name: The line in three shells
+        run: uv run --no-sync python -m tests.real_docker pasted-line
+
+  # Stage 2. Each scenario skips when no release_tag was given.
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [window, flows, adopt]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: The manager's flows against a release's signed images
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          NEXT_TAG: ${{ inputs.next_tag }}
+        run: python3 -m tests.real_docker release "$SCENARIO"

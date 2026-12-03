@@ -31,6 +31,8 @@ CONNECTORS = {
     "src/steward/services/categorizer_client.py": "categorizer: settings.categorizer_url, else the paired gateway",
     "src/steward/services/scheduled_backup.py": "ping: the backup ping",
     "src/steward/mail.py": "smtp: the mail server (ssl wraps that same connection)",
+    "src/steward/services/machine_timing.py": "none: httpx2's ASGITransport calls the app in this process, no socket "
+                                              "(tests/test_machine_timing.py refuses every connect)",
     "src/steward_pdf/sandbox.py": "none: _probes() opens a socket only to prove the filter refuses it, and subprocess "
                                   "starts the confined PDF reader child (python -I -m), not a client",
 }

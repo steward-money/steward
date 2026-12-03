@@ -30,7 +30,7 @@ def test_cookies_passkeys_and_every_ours_row_survive_the_move(settings):
         c.cookies.set(COOKIE, TOKEN_JR)
         r = c.get("/api/auth/me")
         assert r.status_code == 200 and r.json()["user"] == {"id": 1, "username": "jr", "display_name": "JR", "email": "jr@example.com",
-                                       "prefs": {"celebrations": None, "sound": None}}
+                                       "prefs": {"celebrations": None, "sound": None}, "password": True}
         assert [p["label"] for p in c.get("/api/auth/passkeys").json()["passkeys"]] == ["Phone"]
         with books.directory.connect() as d:
             assert d.execute(text("SELECT credential_id, sign_count FROM passkey")).one() == (CREDENTIAL, 7)
@@ -88,12 +88,12 @@ def test_a_crash_after_the_rename_finishes_on_the_next_start(settings, monkeypat
 
     def boom(engine, **_):
         raise reg_module.MigrationFailed("killed")
-    monkeypatch.setattr(reg_module, "run_migrations", boom)
-    books = BookRegistry(settings)
-    books.prepare()   # the directory is built; ours's upgrade "dies" and ours is marked unavailable
-    assert books.unavailable
-    books.dispose()
-    monkeypatch.undo()
+    with monkeypatch.context() as m:
+        m.setattr(reg_module, "run_migrations", boom)
+        books = BookRegistry(settings)
+        books.prepare()   # the directory is built; ours's upgrade "dies" and ours is marked unavailable
+        assert books.unavailable
+        books.dispose()
     with _start(settings) as c:
         c.cookies.set(COOKIE, TOKEN_JR)
         assert c.get("/api/auth/me").status_code == 200

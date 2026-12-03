@@ -24,6 +24,8 @@ import type { Want, Warm } from './warm';
 const Design = lazyScreen(() => import('./screens/Design'));
 // The first run's page (release spec 2026-11-05, section 6): before anyone can sign in, so outside RequireAuth.
 const Setup = lazyScreen(() => import('./screens/setup/Setup'));
+// Joining by an invite link: before anyone is signed in, so outside RequireAuth (simple install project 5).
+const Join = lazyScreen(() => import('./screens/Join'));
 const Welcome = lazyScreen(() => import('./screens/welcome/Welcome'));
 const Help = lazyScreen(() => import('./screens/you/Help'));
 const About = lazyScreen(() => import('./screens/you/About'));
@@ -166,6 +168,7 @@ export const routes: RouteObject[] = [{ element: <RouteFrame />, children: [
   { path: '/reset', element: <Suspense fallback={loading}><Reset /></Suspense>, handle: { title: T.reset, warm: codeOf(Reset) } },
   { path: '/design', element: <Design />, handle: { title: T.design } },
   { path: '/setup', element: <Suspense fallback={loading}><Setup /></Suspense>, handle: { title: T.setup } },
+  { path: '/join', element: <Suspense fallback={loading}><Join /></Suspense>, handle: { title: T.join } },
   // The old pre-books Set up Steward addresses (/setup/{step}) were Profile's; with /setup the first run's, they go Home.
   { path: '/setup/*', element: <Navigate to="/" replace /> },
   {

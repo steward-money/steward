@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+from collections.abc import Iterable
 from datetime import datetime, timedelta, timezone
 
 # Typer forces coloured output when GITHUB_ACTIONS, FORCE_COLOR or PY_COLORS is set, and the escape codes split
@@ -9,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 os.environ["_TYPER_FORCE_DISABLE_TERMINAL"] = "1"
 
 import pytest  # noqa: E402
+from hypothesis import HealthCheck, settings  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
@@ -17,6 +19,21 @@ from steward.db.keys import ensure_key  # noqa: E402
 from steward.logs import START_LINES  # noqa: E402
 from steward.settings import Settings  # noqa: E402
 from steward_gateway.logs import QUIET  # noqa: E402
+from steward_pdf.confine import SUPPORTED  # noqa: E402
+from tests.manager_fakes import fake_compose, fake_docker, fake_raw_docker, fake_registry, world  # noqa: E402,F401  (the manager's Docker and ghcr.io, 3a)
+
+# Property tests (tests/**/test_*_properties.py). A wall-clock deadline is a timing budget, which tests/test_determinism_ratchet.py
+# forbids, so there is none, and the too_slow health check (also wall-clock) is off. Runs are derandomized: the same
+# examples every time, so a busy machine or a new seed never turns the suite red. No example database: nothing is
+# written to the working folder, and a failing input is pinned in the test with @example instead.
+# To explore, with random examples and more of them, by hand and never in a deploy:
+#     STEWARD_HYPOTHESIS=explore STEWARD_HYPOTHESIS_EXAMPLES=2000 uv run pytest tests/boundary/test_text_properties.py
+# A failure there prints its seed and input; pin it in the test as an @example.
+_QUIET = dict(deadline=None, database=None, suppress_health_check=[HealthCheck.too_slow])
+settings.register_profile("steward", max_examples=200, derandomize=True, **_QUIET)
+settings.register_profile("explore", max_examples=int(os.environ.get("STEWARD_HYPOTHESIS_EXAMPLES", "2000")),
+                          derandomize=False, **_QUIET)
+settings.load_profile("explore" if os.environ.get("STEWARD_HYPOTHESIS") == "explore" else "steward")
 
 # Every logger the gateway's setup_logging() touches: the root, the gateway's own, the quiet libraries and uvicorn's,
 # and Steward's own (steward.logs.configure).
@@ -64,6 +81,56 @@ def pytest_xdist_auto_num_workers(config):
     """`-n auto` takes half the cores, never all of them (flaky-test audit S6). The deploy's run shares the machine
     with the gateway, Ollama and agents, and a suite that starves its own workers turns every ceiling into a flake."""
     return max(1, (os.cpu_count() or 2) // 2)
+
+
+# Spec C13: the PDF sandbox's filter and wall run only on the machines in steward_pdf.confine.SUPPORTED, so off them
+# no child reads a PDF and the tests that start the real confined child can't pass. They carry confined_child and skip
+# there (setarch linux32 here; a 32-bit ARM userland); on x86_64 and arm64, where it runs, every one of them runs. The
+# marker is allowed only in these files, so it can't spread to a test that should run everywhere and quietly skip it.
+SANDBOX_SKIP = "the PDF sandbox isn't built for this machine"
+REQUIRE_SANDBOX = "STEWARD_REQUIRE_SANDBOX"                         # "1" in a workflow: a skipped sandbox test is an error
+SANDBOX_FILES = frozenset({
+    "tests/advisor/test_statements_never_reach_ask.py",
+    "tests/gateway/test_pdf_routes.py",
+    "tests/test_pdf_syscalls.py",
+    "tests/test_pdf_wall.py",
+    "tests/test_statement_commit_api.py",
+    "tests/test_statement_holdings_api.py",
+    "tests/test_statement_reader.py",
+    "tests/test_statement_remote.py",
+    "tests/test_statement_render.py",
+    "tests/test_statement_review_api.py",
+    "tests/test_statement_sandbox.py",
+    "tests/test_statement_scan_reader.py",
+})
+
+
+def sandbox_runs_here(machine: str) -> bool:
+    return machine in SUPPORTED
+
+
+def refuse_stray_markers(paths: Iterable[str]) -> None:
+    """Stop the run if a test outside SANDBOX_FILES carries confined_child."""
+    stray = sorted(set(paths) - SANDBOX_FILES)
+    if stray:
+        raise pytest.UsageError(f"confined_child is allowed only in tests/conftest.py's SANDBOX_FILES, not in {stray}")
+
+
+def refuse_a_skipped_sandbox(machine: str, required: bool, marked: int) -> None:
+    """Stop the run where the sandbox is required and its tests would skip: a green run in which the real confined
+    child never started proves nothing about the machine it ran on."""
+    if required and marked and not sandbox_runs_here(machine):
+        raise pytest.UsageError(f"{REQUIRE_SANDBOX}=1, and {marked} confined_child tests would skip on {machine}: "
+                                f"{SANDBOX_SKIP}")
+
+
+def pytest_collection_modifyitems(config, items):
+    marked = [item for item in items if item.get_closest_marker("confined_child")]
+    refuse_stray_markers(item.path.relative_to(config.rootpath).as_posix() for item in marked)
+    refuse_a_skipped_sandbox(os.uname().machine, os.environ.get(REQUIRE_SANDBOX) == "1", len(marked))
+    if not sandbox_runs_here(os.uname().machine):
+        for item in marked:
+            item.add_marker(pytest.mark.skip(reason=SANDBOX_SKIP))
 
 
 def pytest_addoption(parser):

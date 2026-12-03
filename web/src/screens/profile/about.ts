@@ -5,7 +5,7 @@ import { BIRTHDAY_NEEDED, BIRTHDAY_PAST, FILING_NEEDED, NAME_NEEDED, STATE_NEEDE
 /** myName is null for a person who is neither Person 1 nor Person 2: no name field is shown to them here. */
 export type AboutForm = { myName: string | null; jrDob: string; spouseDob: string; state: string; filing: Filing | '' };
 export type AboutErrors = Partial<Record<keyof AboutForm, string>>;
-type Change = { key: string; value: string };
+type Change = { fact: string; value: string };
 
 export function aboutFormFrom(facts: Record<string, FactValue>, myName: string | null): AboutForm {
   return {
@@ -34,7 +34,7 @@ export function parseAbout(form: AboutForm, base: AboutForm, today: string, only
   }
   if (Object.keys(errors).length > 0) return { errors };
   const facts: Change[] = [];
-  const add = (key: string, now: string, was: string) => { if (now !== was) facts.push({ key, value: now }); };
+  const add = (fact: string, now: string, was: string) => { if (now !== was) facts.push({ fact, value: now }); };
   if (only !== 'spouse') add('jr.dob', form.jrDob, base.jrDob);
   if (only !== 'jr') add('spouse.dob', form.spouseDob, base.spouseDob);
   if (!only) {

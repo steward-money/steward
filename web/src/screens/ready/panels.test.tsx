@@ -120,6 +120,21 @@ describe('BackupsPanel', () => {
   });
 });
 
+describe('BackupsPanel inside Docker', () => {
+  it('says copies are inside Docker and how to open the setup window, and drops the folder line', () => {
+    stubFetch({});
+    const inside = { ...row('backups', { dir: '/data/backups', setup_window: true }), status: 'needs' as const,
+      detail: "Copies are kept inside Docker, beside your books. Choose a folder in Steward's setup window." };
+    const made = wrapBook(<BackupsPanel s={BACKUPS} row={inside} />);
+    expect(screen.getByText(inside.detail)).toBeInTheDocument();
+    expect(screen.getByText('How to open it')).toBeInTheDocument();
+    expect(screen.queryByText('Copies go to /data/backups.')).toBeNull();
+    made.unmount();
+    wrapBook(<BackupsPanel s={BACKUPS} row={row('backups', { dir: '/data/backups' })} />);
+    expect(screen.queryByText('How to open it')).toBeNull();
+  });
+});
+
 describe('GatewayPanel', () => {
   it('says the gateway runs on the CPU, once, with a link to the GPU guide', () => {
     wrapBook(<GatewayPanel row={row('ask', { url_set: true, paired: true, state: 'ok', chat_on: true, accelerator: 'cpu' })} onCheck={() => {}} checking={false} />);
@@ -194,6 +209,29 @@ describe('GatewayPanel', () => {
     unmount();
     wrapBook(<GatewayPanel row={row('ask', { url_set: false, paired: false, state: null, chat_on: true })} onCheck={() => {}} checking={false} />);
     expect(screen.queryByLabelText('Code')).toBeNull();
+  });
+
+  it('says where the code is on a window-made install, and never names a terminal command there', () => {
+    stubFetch({});
+    wrapBook(<GatewayPanel row={row('ask', { url_set: true, paired: false, state: null, chat_on: false, setup_window: true })} onCheck={() => {}} checking={false} />);
+    expect(screen.getByText("Steward's setup window shows the code.")).toBeInTheDocument();
+    expect(screen.queryByText(/steward-gateway pair/)).toBeNull();
+  });
+  it('shows how to open the setup window under the Ask row on a window-made install, and nothing on a hand install', () => {
+    stubFetch({});
+    const line = { name: 'STEWARD_GATEWAY_URL', line: 'x', running: null, note: null, where: 'steward' as const };
+    const made = wrapBook(<GatewayPanel row={{ ...row('ask', { url_set: false, paired: false, state: null, chat_on: true, setup_window: true }), lines: [line] }} onCheck={() => {}} checking={false} />);
+    expect(screen.getByText('How to open it')).toBeInTheDocument();
+    made.unmount();
+    wrapBook(<GatewayPanel row={{ ...row('ask', { url_set: false, paired: false, state: null, chat_on: true, setup_window: false }), lines: [line] }} onCheck={() => {}} checking={false} />);
+    expect(screen.queryByText('How to open it')).toBeNull();
+  });
+  it('shows the settings line on a hand install', () => {
+    stubFetch({});
+    const line = { name: 'STEWARD_GATEWAY_URL', line: 'STEWARD_GATEWAY_URL=http://gateway:8430', running: null, note: null, where: 'steward' as const };
+    wrapBook(<GatewayPanel row={{ ...row('ask', { url_set: false, paired: false, state: null, chat_on: true, setup_window: false }), lines: [line] }} onCheck={() => {}} checking={false} />);
+    expect(screen.getByText("Add this line to Steward's settings file (.env), then restart Steward.")).toBeInTheDocument();
+    expect(screen.queryByText("Steward's setup window shows the code.")).toBeNull();
   });
 });
 

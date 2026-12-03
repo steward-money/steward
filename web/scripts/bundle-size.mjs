@@ -3,10 +3,14 @@ import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// JR allows 190 KB while e2e "Home is interactive under 1.5 s" passes (reimbursable plan).
-const LIMIT = 190 * 1024;
-const dist = fileURLToPath(new URL('../dist/', import.meta.url));
-const html = readFileSync(join(dist, 'index.html'), 'utf8');
+// Steward's own bundle by default: `node scripts/bundle-size.mjs [distDir] [html] [limitKB]`. JR allows 190 KB while e2e
+// "Home is interactive under 1.5 s" passes (reimbursable plan). The setup window's build (npm run build:manager) passes
+// dist-manager, manager.html and 120; the lazy-route budgets below are Steward's and don't apply to it.
+const [distArg = 'dist', htmlName = 'index.html', limitArg = '190'] = process.argv.slice(2);
+const OTHER_BUILD = distArg !== 'dist';
+const LIMIT = Number(limitArg) * 1024;
+const dist = fileURLToPath(new URL(`../${distArg}/`, import.meta.url));
+const html = readFileSync(join(dist, htmlName), 'utf8');
 
 // Read an attribute from a tag regardless of order or quote style.
 const attr = (tag, name) => {
@@ -34,14 +38,14 @@ for (const tag of html.match(/<link\b[^>]*>/gi) ?? []) {
   if (relAttr.includes('modulepreload') && /\.m?js$/.test(path)) js.add(rel(href));
   else if (relAttr.includes('stylesheet') && path.endsWith('.css')) css.add(rel(href));
 }
-if (js.size === 0) { console.error('Bundle check: no entry script found in dist/index.html'); process.exit(1); }
+if (js.size === 0) { console.error(`Bundle check: no entry script found in ${distArg}/${htmlName}`); process.exit(1); }
 // Issue #25: index.html preloads the two faces above the fold (scripts/preload-fonts.ts), and only those, each a file
 // the build wrote.
 const fontPreloads = (html.match(/<link\b[^>]*>/gi) ?? []).filter((t) => (attr(t, 'rel') ?? '').toLowerCase() === 'preload' && attr(t, 'as') === 'font');
 const preloaded = fontPreloads.map((t) => rel(attr(t, 'href') ?? ''));
 const wanted = [/^assets\/newsreader-latin-wght-normal-/, /^assets\/source-sans-3-latin-400-normal-/];
 if (preloaded.length !== 2 || !wanted.every((re) => preloaded.some((p) => re.test(p))) || fontPreloads.some((t) => !/\scrossorigin[\s=>]/i.test(t))) {
-  console.error(`Bundle check: index.html should preload Newsreader's latin face and Source Sans 3's latin 400, with crossorigin; it preloads ${JSON.stringify(preloaded)}`);
+  console.error(`Bundle check: ${htmlName} should preload Newsreader's latin face and Source Sans 3's latin 400, with crossorigin; it preloads ${JSON.stringify(preloaded)}`);
   process.exit(1);
 }
 for (const p of preloaded) readFileSync(join(dist, p));
@@ -58,6 +62,7 @@ const initialText = [...js].map((f) => readFileSync(join(dist, f), 'utf8')).join
 for (const marker of ['Clean slate.', 'One in forty. Lucky you.', 'Big sort energy.', 'rotate(-6deg)']) {
   if (initialText.includes(marker)) { console.error(`Bundle check: "${marker}" is in the initial bundle; it belongs in a lazy chunk`); process.exit(1); }
 }
+if (OTHER_BUILD) process.exit(0);
 
 // Lazy routes load on demand and each stays under 40 KB gzip (JS and CSS together).
 // Plan: milestone 2 spec section 10.

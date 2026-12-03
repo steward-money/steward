@@ -30,8 +30,21 @@ const wide = () => vi.stubGlobal('matchMedia', (q: string) => ({ matches: true, 
 describe('Settings in four groups', () => {
   it("a manager's household Settings has four groups, and Books though they are in one book (decision 5, ruling 6)", async () => {
     open(ours, [ours]);
-    await waitFor(() => expect(listed()).toEqual(['Get Steward ready', 'Book members', 'This book', 'Books', 'Banks and accounts', 'Import', 'Category rules', 'Business', 'Chat', 'Log', 'Export']));
+    await waitFor(() => expect(listed()).toEqual(['Get Steward ready', 'Spare key', 'Book members', 'This book', 'Books', 'Banks and accounts', 'Import', 'Category rules', 'Business', 'Chat', 'Log', 'Export']));
     expect(groups()).toEqual(['Household', 'Money sources', 'Features', 'Records']);
+  });
+
+  it('has a Setup window section on a window-made install only', async () => {
+    const ready = (made: boolean) => ({ '/api/ready': { rows: [{ key: 'ask', status: 'optional', detail: '', go: null, lines: [], extra: { setup_window: made } }], need: 0 } });
+    const hand = open(ours, [ours], '/settings', ready(false));
+    await waitFor(() => expect(listed()).toContain('Get Steward ready'));
+    expect(listed()).not.toContain('Setup window');
+    hand.unmount();
+    open(ours, [ours], '/settings', ready(true));
+    await waitFor(() => expect(listed().slice(0, 3)).toEqual(['Get Steward ready', 'Setup window', 'Spare key']));
+    within(list()).getByRole('link', { name: 'Setup window' }).click();
+    expect(await screen.findByRole('heading', { name: "Open Steward's setup window" })).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem').length).toBeGreaterThanOrEqual(3);
   });
 
   it('a Sample lists only what works there', async () => {

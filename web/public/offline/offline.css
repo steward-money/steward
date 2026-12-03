@@ -1,0 +1,41 @@
+/* The offline pages (simple install spec C9), served by sw.js when Steward can't be reached. Steward's paper, ink and
+   plum, the day palette in light and the night palette in dark (src/styles/sky.css), and the fonts' fallback stacks
+   from src/styles/tokens.css: the web fonts are part of the app, which these pages don't load. */
+:root {
+  --bg: #FAF8F3; --surface: #FFFFFF; --ink: #17212A; --ink-muted: #42505C; --line: rgba(23, 33, 42, 0.14);
+  --accent: #7C3352; --accent-ink: #FFFFFF; --accent-text: #7C3352; --focus: #7C3352;
+  --font: 'Segoe UI', system-ui, sans-serif;
+  --font-display: 'Iowan Old Style', Georgia, serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0E1729; --surface: #17233C; --ink: #EEF1EC; --ink-muted: #B8C3C9; --line: rgba(238, 241, 236, 0.24);
+    --accent: #A9567E; --accent-ink: #FFFFFF; --accent-text: #EBB3CC; --focus: #EBB3CC;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body {
+  display: grid; place-items: center; min-height: 100vh; padding: 24px 16px;
+  background: var(--bg); color: var(--ink); font: 1.0625rem/1.4 var(--font);
+}
+main {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 16px; width: 100%; max-width: 30rem;
+  padding: 32px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface);
+}
+.mark { display: block; width: 48px; height: 48px; }
+h1 { margin: 0; font: 600 1.75rem/1.2 var(--font-display); }
+p { margin: 0; color: var(--ink-muted); }
+a { color: var(--accent-text); text-underline-offset: 2px; }
+button {
+  min-height: 44px; margin-top: 8px; padding: 8px 24px; border: 1px solid transparent; border-radius: 99px;
+  background: var(--accent); color: var(--accent-ink); font: 600 1rem/1.4 var(--font); cursor: pointer;
+}
+button:hover { background: color-mix(in srgb, var(--accent) 88%, #000); }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+[hidden] { display: none; }
+@media (forced-colors: active) {
+  :focus-visible { outline: 2px solid Highlight; }
+}

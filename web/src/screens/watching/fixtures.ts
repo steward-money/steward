@@ -102,8 +102,8 @@ export const SETTINGS: WatchSettings = {
   known: [{ id: 4, payee: 'Brea Family Dental', range: '$480 to $800', added: 'Robin, Oct 9, from a Large amount flag', note: "Margaret's crown." }],
   mail: { ready: true, last_sent: 'Last sent today at 7:00 AM (daily summary to JR and Robin).', failure: null },
   people: [
-    { user_id: 1, name: 'JR', role: 'manager', role_label: 'Manager', urgent: true, summary: true, can_change: true, is_me: true },
-    { user_id: 2, name: 'Robin', role: 'manager', role_label: 'Manager', urgent: true, summary: true, can_change: false, is_me: false },
-    { user_id: 3, name: 'Tess', role: 'viewer', role_label: 'Viewer', urgent: false, summary: false, can_change: true, is_me: false }],
+    { user_id: 1, name: 'JR', role: 'manager', role_label: 'Manager', urgent: true, summary: true, can_change: true, is_me: true, has_email: true },
+    { user_id: 2, name: 'Robin', role: 'manager', role_label: 'Manager', urgent: true, summary: true, can_change: false, is_me: false, has_email: true },
+    { user_id: 3, name: 'Tess', role: 'viewer', role_label: 'Viewer', urgent: false, summary: false, can_change: true, is_me: false, has_email: true }],
   can_edit: true,
 };

@@ -12,7 +12,7 @@ const fx = vi.hoisted(() => ({ acorn: vi.fn((_o: { motion: string }) => () => {}
 vi.mock('../../celebrate/celebrate', () => fx);
 
 const STATE: WelcomeState = { kind: 'first_run', seen: false, inviter: null, money: { in: true, linked: false, accounts: 1, rows: 9 },
-  waiting: 0, zone_needed: false, step: 'extras' };
+  waiting: 0, zone_needed: false, spare_key: { can_save: false, shown_at: null }, step: 'extras', phone: { address: null }, pdf: { reads: true } };
 const row = (key: ReadyRow['key'], status: ReadyRow['status'], detail = '', extra = {}, lines: ReadyRow['lines'] = []): ReadyRow =>
   ({ key, status, detail, go: null, lines, extra });
 const GATEWAY_LINE = { name: 'STEWARD_GATEWAY_URL', line: 'STEWARD_GATEWAY_URL=http://gw.example:8421', running: null, note: null, where: 'steward' as const };

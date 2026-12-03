@@ -28,7 +28,8 @@ TOML = {"host": "host", "port": "port", "timezone": "timezone", "default_model":
         "statement_layout_model": "statement_layout_model", "statement_layout_timeout_s": "statement_layout_timeout_s",
         "statement_vision_model": "statement_vision_model", "statement_page_timeout_s": "statement_page_timeout_s",
         "nas_url": "nas_url", "mcp_port": "mcp_port", "mcp": "mcp", "network": "network"}
-ENV = {"config_dir": "STEWARD_GATEWAY_CONFIG_DIR", "state_dir": "STEWARD_GATEWAY_STATE_DIR"}
+ENV = {"config_dir": "STEWARD_GATEWAY_CONFIG_DIR", "state_dir": "STEWARD_GATEWAY_STATE_DIR",
+       "ollama_app": "STEWARD_GATEWAY_OLLAMA"}
 NOT_SET = {"default_cap_cents": "the $10 starting budget", "anthropic_base_url": "tests only: the fake Anthropic server"}
 
 

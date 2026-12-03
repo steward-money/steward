@@ -223,3 +223,33 @@ def test_compose_mode_refuses_claude_code(tmp_path, in_container):
         check(GatewayConfig(tmp_path, tmp_path, network="compose", host="0.0.0.0", mcp=True))
     assert str(e.value) == ("Claude Code (mcp = true) can't reach a gateway in compose. Run the gateway on the machine "
                             "Claude Code runs on.")
+
+
+APP = {"STEWARD_GATEWAY_OLLAMA": "app"}
+
+
+def test_the_app_address_is_used_only_when_asked_for_and_only_in_compose(tmp_path, in_container):
+    cfg = load_config(*_toml(tmp_path, COMPOSE), environ=APP)
+    assert (cfg.ollama_url, cfg.ollama_app) == ("http://host.docker.internal:11434", True)
+    plain = load_config(*_toml(tmp_path, COMPOSE), environ={})
+    assert (plain.ollama_url, plain.ollama_app) == ("http://ollama:11434", False)
+
+
+@pytest.mark.parametrize("value", ["", "App", "yes", "http://evil.example:11434", "docker"])
+def test_any_other_value_stops_the_gateway(tmp_path, in_container, value):
+    with pytest.raises(ConfigError) as e:
+        load_config(*_toml(tmp_path, COMPOSE), environ={"STEWARD_GATEWAY_OLLAMA": value})
+    assert str(e.value) == 'STEWARD_GATEWAY_OLLAMA must be "app", and only in the gateway\'s Docker image.'
+
+
+def test_outside_compose_the_setting_is_refused(tmp_path, in_container):
+    with pytest.raises(ConfigError, match="STEWARD_GATEWAY_OLLAMA"):
+        load_config(*_toml(tmp_path, ""), environ=APP)
+
+
+@pytest.mark.parametrize("url", ["http://host.docker.internal:11434", "http://host.docker.internal.evil.example:11434"])
+def test_gateway_toml_alone_can_never_name_the_host(tmp_path, in_container, url):
+    with pytest.raises(ConfigError):
+        load_config(*_toml(tmp_path, COMPOSE.replace("http://ollama:11434", url)), environ={})
+    with pytest.raises(ConfigError):
+        check(GatewayConfig(tmp_path, tmp_path, network="compose", host="0.0.0.0", ollama_url=url))

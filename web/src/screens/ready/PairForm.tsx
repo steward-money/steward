@@ -1,16 +1,17 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Button } from '../../ui/Button';
+import { SetupWindowHelp } from '../../ui/SetupWindowHelp';
 import { Field } from '../../ui/Field';
 import { pairCode } from './api';
-import { CODE, PAIR } from './copy';
+import { CODE, CODE_IN_WINDOW, PAIR } from './copy';
 import './ready.css';
 
 /** What the gateway does with a typed code: upper-case it and keep only letters and digits. */
 export const normalizeCode = (raw: string) => raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 /** The six characters `steward-gateway pair` shows. The server's words are shown as they come: no celebration. */
-export function PairForm({ onPaired }: { onPaired?: () => void }) {
+export function PairForm({ onPaired, setupWindow = false }: { onPaired?: () => void; setupWindow?: boolean }) {
   const qc = useQueryClient();
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
@@ -35,9 +36,10 @@ export function PairForm({ onPaired }: { onPaired?: () => void }) {
   }
   return (
     <form className="ready__form" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-      <Field label={CODE} error={error}>
+      <Field label={CODE} hint={setupWindow ? CODE_IN_WINDOW : undefined} error={error}>
         <input value={code} onChange={(e) => setCode(e.target.value)} autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={24} />
       </Field>
+      {setupWindow && <SetupWindowHelp />}
       <div className="ready__check"><Button type="submit" busy={busy} disabled={!normalizeCode(code)}>{PAIR}</Button></div>
       {line && <p>{line}</p>}
     </form>

@@ -24,15 +24,15 @@ describe('rates (ruling 7)', () => {
 
 describe('parseHome', () => {
   it('a home with no mortgage saves the value alone', () => {
-    expect(parseHome(form(), NONE, FROM)).toEqual({ facts: [{ key: 'home.value_cents', value: '125000000' }], newMortgageCents: null });
+    expect(parseHome(form(), NONE, FROM)).toEqual({ facts: [{ fact: 'home.value_cents', value: '125000000' }], newMortgageCents: null });
   });
   it('with no mortgage account, the typed balance makes one and the payoff date is calculated', () => {
     expect(parseHome(form({ balance: '571,300', rate: '2.875', payment: '2,680' }), NONE, FROM)).toEqual({
       facts: [
-        { key: 'home.value_cents', value: '125000000' },
-        { key: 'mortgage.rate_bp', value: '287.5' },
-        { key: 'mortgage.payment_cents', value: '268000' },
-        { key: 'mortgage.payoff_date', value: '2051-09-01' },
+        { fact: 'home.value_cents', value: '125000000' },
+        { fact: 'mortgage.rate_bp', value: '287.5' },
+        { fact: 'mortgage.payment_cents', value: '268000' },
+        { fact: 'mortgage.payoff_date', value: '2051-09-01' },
       ],
       newMortgageCents: 57_130_000,
     });
@@ -40,14 +40,14 @@ describe('parseHome', () => {
   it('a linked mortgage gives the balance, so no account is made', () => {
     const saved = parseHome(form({ rate: '2.875', payment: '2,680' }), LINKED, FROM);
     expect(saved).toMatchObject({ newMortgageCents: null });
-    expect('facts' in saved && saved.facts.at(-1)).toEqual({ key: 'mortgage.payoff_date', value: '2051-09-01' });
+    expect('facts' in saved && saved.facts.at(-1)).toEqual({ fact: 'mortgage.payoff_date', value: '2051-09-01' });
   });
   it('an entered date wins, and the rate may then be left blank', () => {
     expect(parseHome(form({ payment: '2,680', overriding: true, payoff: '2047-06' }), LINKED, FROM)).toEqual({
       facts: [
-        { key: 'home.value_cents', value: '125000000' },
-        { key: 'mortgage.payment_cents', value: '268000' },
-        { key: 'mortgage.payoff_date', value: '2047-06-01' },
+        { fact: 'home.value_cents', value: '125000000' },
+        { fact: 'mortgage.payment_cents', value: '268000' },
+        { fact: 'mortgage.payoff_date', value: '2047-06-01' },
       ],
       newMortgageCents: null,
     });

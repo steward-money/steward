@@ -6,11 +6,11 @@ const f = (value: string) => ({ value, as_of: '2026-10-12', note: null });
 describe('pay', () => {
   it('turns the form into five facts in cents and basis points', () => {
     expect(parsePay({ salary: '165,000', k401: '8', roth: '', matchRate: '50', matchCap: '6' }, 'JR')).toEqual({ facts: [
-      { key: 'jr.salary_cents', value: '16500000' },
-      { key: 'jr.k401_pct_bp', value: '800' },
-      { key: 'jr.k401_roth_share_bp', value: '0' },
-      { key: 'employer.match_rate_bp', value: '5000' },
-      { key: 'employer.match_cap_bp', value: '600' },
+      { fact: 'jr.salary_cents', value: '16500000' },
+      { fact: 'jr.k401_pct_bp', value: '800' },
+      { fact: 'jr.k401_roth_share_bp', value: '0' },
+      { fact: 'employer.match_rate_bp', value: '5000' },
+      { fact: 'employer.match_cap_bp', value: '600' },
     ] });
   });
   it('says what is wrong in plain words', () => {

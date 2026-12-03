@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useMe, useMembers } from '../../api/hooks';
-import type { BookSummary, InvitedRow, Member } from '../../api/types';
+import type { BookSummary, InvitedRow, JoinRow, Member } from '../../api/types';
 import { useBook } from '../../book/BookContext';
 import { useWide } from '../../lib/useWide';
 import { Acorn } from '../../ui/Acorn';
@@ -82,7 +82,7 @@ export function Extras({ again, go }: { again: boolean; go: (to: 'planted') => v
   // Wait for both answers before any row shows: a row that arrives done is not a row that turned done.
   const loaded = rows !== undefined && !members.isPending;
   const rowOf = (key: RowKey) => rows?.find((r) => r.key === key);
-  const others = (members.data?.members ?? []).some((m: Member | InvitedRow) => m.user_id === null || m.user_id !== me.data?.user.id);
+  const others = (members.data?.members ?? []).some((m: Member | InvitedRow | JoinRow) => !('user_id' in m) || m.user_id === null || m.user_id !== me.data?.user.id);
 
   const panel = (id: Exclude<Extra, 'partner'>): ReactNode => {
     const row = rowOf(id);

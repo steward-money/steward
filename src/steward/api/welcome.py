@@ -7,7 +7,10 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from steward.api.local import on_this_machine
+from steward.api.origin import origin_of
 from steward.app_settings import zone_needed
+from steward.auth import join_links, spare_key
 from steward.books.registry import household_book_id
 from steward.books.service import welcome_kind
 from steward.db.directory_models import Book, Membership, User
@@ -28,6 +31,10 @@ def welcome(request: Request, ctx: BookContext = Depends(open_book), ddb: Sessio
     if kind == "partner" and m.created_by not in (None, ctx.user_id):
         inviter = ddb.scalar(select(User.display_name).where(User.id == m.created_by))
     seen = m.welcome_seen_at is not None
+    household = household_book_id(ddb)
+    manages = household is not None and ddb.execute(select(Membership.user_id).where(
+        Membership.user_id == ctx.user_id, Membership.book_id == household, Membership.role == "manager")).first() is not None
+    shown = spare_key.shown_at(ddb)
     ddb.rollback()
 
     linked = db.scalar(select(SimplefinLink.id).limit(1)) is not None
@@ -37,7 +44,13 @@ def welcome(request: Request, ctx: BookContext = Depends(open_book), ddb: Sessio
     db.rollback()
 
     money_in = linked or rows > 0
+    base = request.app.state.settings.base_url
     return {"kind": kind, "seen": seen, "inviter": inviter,
             "money": {"in": money_in, "linked": linked, "accounts": accounts, "rows": rows}, "waiting": waiting,
+            "spare_key": {"can_save": manages and on_this_machine(request), "shown_at": shown.isoformat() if shown else None},
             "zone_needed": kind == "first_run" and zone_needed(request.app.state.app_settings),
-            "step": "money" if not money_in else "sort" if waiting else "extras"}
+            "step": "money" if not money_in else "sort" if waiting else "extras",
+            # project 5: the address a phone reaches, once phone access has made it https; only then can Who's in it
+            # invite anyone
+            "phone": {"address": origin_of(base) if join_links.ready(base) else None},
+            "pdf": {"reads": request.app.state.statements.reads_pdfs()}}

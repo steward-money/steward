@@ -49,9 +49,9 @@ def test_the_settings_page_starts_with_the_defaults(at_now, margaret, mdb, clien
     ids = _ids(ddb)
     assert s["people"] == [
         {"user_id": ids["jr"], "name": "Jr", "role": "manager", "role_label": "Manager", "urgent": True,
-         "summary": True, "can_change": True, "is_me": True},
+         "summary": True, "can_change": True, "is_me": True, "has_email": True},
         {"user_id": ids["vee"], "name": "Vee", "role": "viewer", "role_label": "Viewer", "urgent": False,
-         "summary": False, "can_change": True, "is_me": False}]
+         "summary": False, "can_change": True, "is_me": False, "has_email": True}]
 
 
 def test_the_large_amount(at_now, margaret, mdb, client):

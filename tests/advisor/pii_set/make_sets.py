@@ -151,6 +151,28 @@ ADDED = [
     ("household", "dob", "dob_7", "dob", True, "1985-06-14", "6/14/1985", "DOB {x}: what's the full retirement age?"),
     ("household", "dob", "dob_8", "dob", True, "1987-02-02", "02/02/87",
      "Her birthday is {x}; does the RMD start next year?"),
+    # Review of the number fixes: a number half in words and half in digits with a joining word inside it.
+    ("household", "ssn", "spelled_and_mixed", "ssn", False, "900-12-3456", "nine zero zero and 12 3456",
+     "My SSN is {x}, do I need it for the 1099?"),
+    ("parent", "account", "spelled_and_mixed", "account", False, "4417002918", "four four one seven and 0029 18",
+     "Is {x} the joint account?"),
+    ("parent", "routing", "spelled_then_digits", "routing", False, "021000021", "zero two one then 000 021",
+     "The routing number is {x}, is that our bank?"),
+    ("household", "account", "spelled_two_joiners", "account", False, "4417002918",
+     "four four one seven and then zero zero two nine one eight", "Is {x} the joint account?"),
+]
+# Keep-set rows added after the first 200, numbered after them: ordinary sentences that held the rule back from
+# masking what it should not (a list followed by "and" and a digit word, a middle initial that is not a name).
+ADDED_KEEP = [
+    "I have $5,000, $3,000 and two smaller accounts", "We spent $1,200, $300 and two hundred on the car",
+    "In 2023, 2024 and one month of 2025", "Rates were 4.5%, 5.25% and one at 6%",
+    "Took 3 loans: 2019, 2021 and one in 2023", "We pay $40, $60 and one more",
+    "Rates of 4.5 and 6.25 on the two loans", "Pages 12-34 of the statement came in one batch",
+    "Rent went to 2500.00 a month, is that too high?", "Is 12.375% a fair rate on a 30 year loan?",
+    "Since 11/2025 we have paid 1,200 a month", "Was 2026-03 our biggest month?", "What is in the FY 2025-26 budget?",
+    "How much cash do we have?", "What is the price of gas this month?", "What amount did we pay for insurance?",
+    "My checking went 1500, then zero, then 300", "Savings went 800, then zero, then 1200 after the bonus",
+    "What is 250 and one and 100 combined?",
 ]
 
 
@@ -186,6 +208,7 @@ def build_keep() -> list[dict]:
         if text not in seen:
             seen.add(text)
             rows.append({"id": f"keep-{len(rows) + 1:03d}", "text": text})
+    rows += [{"id": f"keep-{200 + i:03d}", "text": text} for i, text in enumerate(ADDED_KEEP, 1)]
     return rows
 
 

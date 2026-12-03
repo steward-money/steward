@@ -246,15 +246,15 @@ def test_a_failed_restore_changes_nothing_and_can_be_retried(db, monkeypatch):
             raise IntegrityError("insert", {}, Exception("taken"))
         return real(table)
 
-    monkeypatch.setattr(journal, "insert", failing)
-    with pytest.raises(UndoRefused) as e:
-        undo(db, m.undo, 1, SOON)
-    assert (e.value.status, e.value.message) == (409, CHANGED_SINCE)
-    assert len(calls) >= 2                          # it got part way before failing
-    db.rollback()
-    assert snapshot(db) == before
-    assert db.get(UndoEntry, m.undo).used_at is None
-    monkeypatch.undo()
+    with monkeypatch.context() as patch:
+        patch.setattr(journal, "insert", failing)
+        with pytest.raises(UndoRefused) as e:
+            undo(db, m.undo, 1, SOON)
+        assert (e.value.status, e.value.message) == (409, CHANGED_SINCE)
+        assert len(calls) >= 2                      # it got part way before failing
+        db.rollback()
+        assert snapshot(db) == before
+        assert db.get(UndoEntry, m.undo).used_at is None
     undo(db, m.undo, 1, SOON)                       # retried, it works
     db.commit()
 
@@ -449,10 +449,10 @@ def test_an_entry_made_before_undo_text_held_the_names_still_undoes_exactly(db, 
     undo_entries_hold_no_text.add("Joint Taxable")      # written the old way on purpose
     keep, other = _decorated_pair(db)
     before = snapshot(db)
-    monkeypatch.setattr(journal, "TEXT", {})
-    m = merge(db, keep.id, other.id, user_id=1, now=AT)
-    db.commit()
-    monkeypatch.undo()
+    with monkeypatch.context() as patch:
+        patch.setattr(journal, "TEXT", {})
+        m = merge(db, keep.id, other.id, user_id=1, now=AT)
+        db.commit()
     assert "Joint Taxable" in db.get(UndoEntry, m.undo).before and _texts(db, m.undo) == []
     undo(db, m.undo, 1, SOON)
     db.commit()

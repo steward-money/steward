@@ -110,15 +110,20 @@ def test_seed_demo_marks_its_finished_profile_seen(settings):
         books.dispose()
 
 
-def test_serve_without_key_explains_and_never_binds(settings, monkeypatch):
+def test_serve_without_a_key_beside_books_never_binds(settings, monkeypatch):
     import uvicorn
+    from steward.books import guard
+    _prepared(settings)
+    settings.key_path.unlink()
 
     def boom(*a, **k):
         raise AssertionError("uvicorn.run must not be reached")
 
     monkeypatch.setattr(uvicorn, "run", boom)
     r = runner.invoke(app, ["serve"])
-    assert r.exit_code == 1 and "steward init-key" in r.output
+    assert r.exit_code == 1 and not settings.key_path.exists()
+    assert r.output.strip() == guard.NO_KEY_BESIDE_BOOKS.format(
+        data_dir=settings.data_dir, key_path=settings.key_path, found="directory.db, steward.db"), r.output
 
 
 def _prepared(settings):
@@ -181,11 +186,15 @@ def test_commands_need_a_migrated_database(settings, monkeypatch):
         raise AssertionError("uvicorn.run must not be reached")
 
     monkeypatch.setattr(uvicorn, "run", boom)
+    from steward.books import guard
     runner.invoke(app, ["init-key"])
-    for args in (["serve"], ["create-user", "jr", "jr@x.com", "JR", "--password", "pw-one-two-3"],
+    for args in (["create-user", "jr", "jr@x.com", "JR", "--password", "pw-one-two-3"],
                  ["reset-password", "jr", "--password", "pw-one-two-3"], ["seed-demo"], ["backup"]):
         r = runner.invoke(app, args)
         assert r.exit_code == 1 and "No database at" in r.output and "`steward migrate` first." in r.output, args
+    r = runner.invoke(app, ["serve"])
+    assert r.exit_code == 1 and r.output.strip() == guard.KEY_WITHOUT_BOOKS.format(
+        data_dir=settings.data_dir, key_path=settings.key_path, found=""), r.output
     assert not settings.db_path.exists()
 
 
@@ -228,6 +237,15 @@ def test_book_create_and_list(settings):
     assert second.exit_code == 1 and "Steward has one household book, made at setup." in second.output
     out = runner.invoke(app, ["book", "list"]).output
     assert "ours\thousehold\tOurs" in out and "mom-robins\tparent\tMom (Robin's)" in out
+
+
+def test_backup_of_an_install_with_no_account_says_so_in_one_line_and_writes_nothing(settings, tmp_path):
+    from steward.services import backup as bk
+    _prepared(settings)
+    dest = tmp_path / "bk"
+    r = runner.invoke(app, ["backup", "--dir", str(dest)])
+    assert (r.exit_code, r.output) == (0, bk.NOTHING + "\n")
+    assert not dest.exists()
 
 
 def test_backup_rejects_quote_in_dir(settings, tmp_path):
@@ -315,7 +333,7 @@ def test_restore_check_says_plainly_when_the_key_is_wrong_or_missing(settings):
     assert r.output.strip() == f"The key at {settings.key_path} doesn't open {settings.directory_path}.", r.output
     settings.key_path.unlink()
     r = runner.invoke(app, ["restore-check"])
-    assert r.exit_code == 1 and "steward init-key" in r.output
+    assert r.exit_code == 1 and "Put the original steward.key back" in r.output and "init-key" not in r.output
     assert r.exception is None or isinstance(r.exception, SystemExit)
 
 
@@ -477,3 +495,17 @@ def test_cli_output_is_plain_even_where_ci_forces_colour():
     assert typer.rich_utils.FORCE_TERMINAL is False
     r = runner.invoke(app, ["restore-check", "--max-age-hours", "0"])
     assert "\x1b[" not in r.output
+
+
+def test_setup_json_gives_a_local_link_whatever_the_address(settings, monkeypatch):
+    """Simple install project 5: once the address is the tailnet name, the manager still opens the first-account link
+    on this computer, so setup --json gives one at localhost too, with the same token."""
+    import json
+    import re
+    monkeypatch.setenv("STEWARD_BASE_URL", "https://steward.tail1234.ts.net")
+    r = runner.invoke(app, ["setup", "--json"])
+    assert r.exit_code == 0, r.output
+    body = json.loads(r.stdout)
+    token = re.fullmatch(r"https://steward\.tail1234\.ts\.net/setup#([A-Za-z0-9_-]{43})", body["link"])[1]
+    assert set(body) == {"link", "local_link", "zone_set"}
+    assert body["local_link"] == f"http://localhost:8420/setup#{token}"

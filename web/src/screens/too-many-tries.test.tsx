@@ -26,9 +26,10 @@ describe("the server's too-many-tries answer reads plainly", () => {
   });
 
   it('on Sign in with a passkey, and the button works again', async () => {
-    stubFetch({ 'POST /api/auth/passkeys/login/options': tooMany });
+    stubFetch({ 'POST /api/auth/passkeys/login/options': tooMany,
+      '/api/auth/passkeys/here': { here: true, address: 'https://steward.tail1234.ts.net' } });
     wrap(<Login />, '/login');
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in with a passkey' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in with a passkey' }));   // once it knows passkeys work here
     expect(await screen.findByText(TOO_MANY)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sign in with a passkey' })).toBeEnabled();
   });

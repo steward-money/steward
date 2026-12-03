@@ -10,7 +10,10 @@ COPY deploy/gateway/torch-cpu.txt ./torch-cpu.txt
 COPY src ./src
 # Everything uv.lock pins for the gateway and its models but torch and the CUDA wheels PyPI's torch brings, then torch's
 # CPU build from PyTorch's own index, pinned by hash. The last checks fail the build if CUDA got in anyway.
-RUN uv sync --frozen --no-dev --group gateway --group models --no-cache \
+# No arm64 wheel of sqlcipher3-binary exists; on arm64 uv builds sqlcipher3 from its sdist, which carries the same
+# SQLCipher, so this step adds the compiler first and removes it after, in the one layer. amd64 runs only the uv commands.
+RUN if [ "$(uname -m)" = aarch64 ]; then apt-get update && apt-get install -y --no-install-recommends gcc=4:14.2.0-1 libc6-dev=2.41-12+deb13u5 libssl-dev=3.5.9-1~deb13u1; fi \
+ && uv sync --frozen --no-dev --group gateway --group models --no-cache \
       --no-install-package torch --no-install-package triton \
       --no-install-package cuda-bindings --no-install-package cuda-pathfinder --no-install-package cuda-toolkit \
       --no-install-package nvidia-cublas --no-install-package nvidia-cuda-cupti --no-install-package nvidia-cuda-nvrtc \
@@ -21,6 +24,8 @@ RUN uv sync --frozen --no-dev --group gateway --group models --no-cache \
       --no-install-package nvidia-nvshmem-cu13 --no-install-package nvidia-nvtx \
  && uv pip install --python /app/.venv/bin/python --index-url https://download.pytorch.org/whl/cpu \
       --no-deps --require-hashes -r torch-cpu.txt --no-cache \
+ && if [ "$(uname -m)" = aarch64 ]; then strip --strip-debug .venv/lib/python3.12/site-packages/sqlcipher3/_sqlite3*.so && apt-get purge -y --auto-remove gcc libc6-dev libssl-dev && rm -rf /var/lib/apt/lists/*; fi \
+ && .venv/bin/python -c "import sqlcipher3.dbapi2" \
  && /app/.venv/bin/python -c "import sys, torch; sys.exit(torch.version.cuda is not None)" \
  && ! uv pip list --python /app/.venv/bin/python --no-cache | grep -Eiq '^(nvidia|cuda|triton)' \
  && /app/.venv/bin/python -c "import gliner, presidio_analyzer, anthropic, steward_gateway.app"

@@ -196,8 +196,12 @@ function WatchingMain() {
               {s.people.map((p) => (
                 <div key={p.user_id} className="who">
                   <span className="stack stack--tight"><span className="strong">{p.name}</span><span className="set-row__sub">{p.role_label}</span></span>
-                  <span><Switch on={p.urgent} label={fill(C.URGENT_FOR, { name: p.name })} disabled={!p.can_change || busy} onToggle={() => toggle(p, 'urgent')} /></span>
-                  <span><Switch on={p.summary} label={fill(C.SUMMARY_FOR, { name: p.name })} disabled={!p.can_change || busy} onToggle={() => toggle(p, 'summary')} /></span>
+                  {p.has_email ? (
+                    <>
+                      <span><Switch on={p.urgent} label={fill(C.URGENT_FOR, { name: p.name })} disabled={!p.can_change || busy} onToggle={() => toggle(p, 'urgent')} /></span>
+                      <span><Switch on={p.summary} label={fill(C.SUMMARY_FOR, { name: p.name })} disabled={!p.can_change || busy} onToggle={() => toggle(p, 'summary')} /></span>
+                    </>
+                  ) : <span className="small muted who__none">{C.NO_EMAIL_LINE}</span>}
                 </div>
               ))}
             </div>

@@ -125,18 +125,19 @@ def test_a_member_outside_the_file_is_refused(exported, other, tmp_path):
 
 def test_a_huge_book_db_or_too_many_members_is_refused_before_reading(exported, other, tmp_path, monkeypatch):
     """A crafted file can't fill the scratch disk with a 4 GiB book.db, or make the check walk a million members."""
-    monkeypatch.setattr(X, "keys", lambda *a, **k: (_ for _ in ()).throw(AssertionError("derived")))
-    monkeypatch.setattr(R, "MAX_DB", 1024)                       # the real book.db is far past 1 KiB
-    with pytest.raises(R.RestoreRefused) as e:
-        R.restore(other, exported, PASS, None, [], NOW)
-    assert e.value.message == "That isn't a Steward backup."
-    monkeypatch.undo()
-    monkeypatch.setattr(X, "keys", lambda *a, **k: (_ for _ in ()).throw(AssertionError("derived")))
-    monkeypatch.setattr(R, "MAX_MEMBERS", 2)                     # export.json and book.db, plus one file
-    crafted = _rezip(exported, tmp_path / "members.zip", lambda p: p.__setitem__("files/1", b"x"))
-    with pytest.raises(R.RestoreRefused) as e:
-        R.restore(other, crafted, PASS, None, [], NOW)
-    assert e.value.message == "That isn't a Steward backup."
+    with monkeypatch.context() as m:
+        m.setattr(X, "keys", lambda *a, **k: (_ for _ in ()).throw(AssertionError("derived")))
+        m.setattr(R, "MAX_DB", 1024)                             # the real book.db is far past 1 KiB
+        with pytest.raises(R.RestoreRefused) as e:
+            R.restore(other, exported, PASS, None, [], NOW)
+        assert e.value.message == "That isn't a Steward backup."
+    with monkeypatch.context() as m:
+        m.setattr(X, "keys", lambda *a, **k: (_ for _ in ()).throw(AssertionError("derived")))
+        m.setattr(R, "MAX_MEMBERS", 2)                           # export.json and book.db, plus one file
+        crafted = _rezip(exported, tmp_path / "members.zip", lambda p: p.__setitem__("files/1", b"x"))
+        with pytest.raises(R.RestoreRefused) as e:
+            R.restore(other, crafted, PASS, None, [], NOW)
+        assert e.value.message == "That isn't a Steward backup."
 
 
 def test_kdf_parameters_over_the_bounds_are_refused_before_deriving(exported, other, tmp_path, monkeypatch):

@@ -181,7 +181,8 @@ test('forgot password shows the neutral message', async ({ page }) => {
 
 test('reset with a bad token says so', async ({ page }) => {
   await page.goto('/reset?token=not-a-real-token');
-  await page.getByLabel('New password').fill('a-brand-new-password-1');
+  await page.getByLabel('New password', { exact: true }).fill('a-brand-new-password-1');
+  await page.getByLabel('New password again').fill('a-brand-new-password-1');
   await page.getByRole('button', { name: 'Change password' }).click();
   await expect(page.getByRole('main').getByText('That link has expired or was already used.')).toBeVisible();
   await expect(page.getByLabel('New password')).toHaveCount(0);

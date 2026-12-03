@@ -1,9 +1,9 @@
-import { api, json } from '../../api/client';
+import { postFact } from '../../api/facts';
 import type { FactValue } from '../../api/types';
 import { dollarsText, fromHundredths, toHundredths } from '../settings/money';
 import { PERCENT_RANGE, PREMIUM_NEEDED, SALARY_NEEDED } from './copy';
 
-export type FactInput = { key: string; value: string; note: string };
+export type FactInput = { fact: string; value: string; note: string };
 type Fact = Omit<FactInput, 'note'>;
 type Facts = Record<string, FactValue>;
 
@@ -17,7 +17,7 @@ export const confirmedBy = (note: string | null | undefined): string | undefined
 
 /** One POST per fact, in order. Facts keep their history, so a retry after a failure only adds rows. */
 export async function saveFacts(facts: FactInput[]): Promise<void> {
-  for (const f of facts) await api('/api/facts', json(f));
+  for (const f of facts) await postFact(f.fact, f.value, f.note);
 }
 
 const shown = (facts: Facts, key: string, fallback = '') => (facts[key] ? fromHundredths(Number(facts[key].value)) : fallback);
@@ -57,11 +57,11 @@ export function parsePay(form: PayForm, jr: string): { facts: Fact[] } | { error
   if (Object.keys(errors).length > 0) return { errors };
   const n = values as Record<keyof PayForm, number>;
   return { facts: [
-    { key: 'jr.salary_cents', value: String(n.salary) },
-    { key: 'jr.k401_pct_bp', value: String(n.k401) },
-    { key: 'jr.k401_roth_share_bp', value: String(n.roth) },
-    { key: 'employer.match_rate_bp', value: String(n.matchRate) },
-    { key: 'employer.match_cap_bp', value: String(n.matchCap) },
+    { fact: 'jr.salary_cents', value: String(n.salary) },
+    { fact: 'jr.k401_pct_bp', value: String(n.k401) },
+    { fact: 'jr.k401_roth_share_bp', value: String(n.roth) },
+    { fact: 'employer.match_rate_bp', value: String(n.matchRate) },
+    { fact: 'employer.match_cap_bp', value: String(n.matchCap) },
   ] };
 }
 

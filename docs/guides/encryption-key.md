@@ -10,9 +10,13 @@ With the key in the same folder as the data, encryption protects copies and back
 
 ## Keep a copy
 
-1. Find the key. By default it is `data/steward.key`.
+Steward calls a saved copy of this key your spare key. On the computer Steward runs on, open Steward at `http://localhost:8420`, go to Settings, then Spare key, and give your password. Steward shows the key once you confirm, and you can save it to a file or print it. You can show it again the same way. Only a manager of the household can, and only on that computer. [S18](../CLAIMS.md#s18) Steward in a Docker container on a server with no screen has no localhost to open, so use the copy-out step below.
+
+1. Find the key. In the `steward-data` volume, copy it out with `docker compose cp steward:/data/steward.key ./steward.key`, then delete the copy once it is in your password manager. With a `./data` folder, it is `data/steward.key`.
 2. Save its 64 characters in your password manager, in a note you will recognize.
 3. Check the saved copy against the file, character for character.
+
+You enter the spare key in one place: Steward's own first-run page, when you restore on a new computer. It is reached only by the one-time setup link, on that computer, before an account exists. The setup window never asks for it. See [restore on a new computer](backups.md#restore-on-a-new-computer).
 
 This is the one thing a backup cannot give you back. If the machine and your copy are both lost, the books are gone.
 

@@ -14,6 +14,7 @@ from steward_gateway.redact import redact
 
 SAMPLE: tuple[str, ...] = NO_TOOLS + tuple(c.question for c in CASES)
 LONG_TEXT = " ".join(SAMPLE)[:1000]
+SHORT_QUESTIONS, SHORT_REPEATS = 12, 3
 
 
 @dataclass(frozen=True)
@@ -42,12 +43,12 @@ def _time(text: str, detectors: Sequence, clock: Callable[[], float]) -> float:
 
 
 def run_redaction(detectors: Sequence, *, clock: Callable[[], float] = time.perf_counter,
-                  long_repeats: int = 20) -> RedactionTiming:
-    redact(SAMPLE[0], detectors)        # the first read loads kernels and caches; it isn't counted
-    questions = [_time(q, detectors, clock) for q in SAMPLE]
+                  long_repeats: int = 20, sample: Sequence[str] = SAMPLE) -> RedactionTiming:
+    redact(sample[0], detectors)        # the first read loads kernels and caches; it isn't counted
+    questions = [_time(q, detectors, clock) for q in sample]
     longs = [_time(LONG_TEXT, detectors, clock) for _ in range(long_repeats)]
     return RedactionTiming(
-        device=of_detectors(detectors) or "cpu", threads=_torch_threads(), questions=len(SAMPLE),
+        device=of_detectors(detectors) or "cpu", threads=_torch_threads(), questions=len(sample),
         question_p50_ms=round(_p(questions, 0.5), 1), question_p95_ms=round(_p(questions, 0.95), 1),
         long_p50_ms=round(_p(longs, 0.5), 1), long_p95_ms=round(_p(longs, 0.95), 1))
 
