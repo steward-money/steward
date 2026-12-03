@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.14'",
@@ -2575,9 +2575,47 @@ wheels = [
 
 [[package]]
 name = "sqlcipher3"
-version = "0.6.0"
+version = "0.6.5"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/bd/a2/75dee988eba5effd1f723b8bc387117896ca6f8336d18ac30fff57e6f157/sqlcipher3-0.6.0.tar.gz", hash = "sha256:a351ae630bd614c2c10ed898b420f7bc817e438153f683f88348c445d6b3a9b1", size = 2662564, upload-time = "2025-12-31T16:43:31.42Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/8b/89/6f67a4ea4e837f32b837808665c03b9caca82b3df699c870676b362d6df5/sqlcipher3-0.6.5.tar.gz", hash = "sha256:368a77f1bc8f6a5b88a7b0774bcf681dc8127511948727a359223629efd9d634", size = 2731433, upload-time = "2026-11-05T14:23:49.131Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/9f/97/abd8e552f3e4ba1db287f546ed741e5bbfe22d18ac2d3084f9169528c1e5/sqlcipher3-0.6.5-cp312-cp312-macosx_10_13_universal2.whl", hash = "sha256:6d6b9608b85db2df9e25432f1f65477da639dcb1fd1187a9ddc00a6f1d8ca672", size = 4997674, upload-time = "2026-11-05T14:21:49.787Z" },
+    { url = "https://files.pythonhosted.org/packages/f9/1e/c4e0c71482ff2f78062e8d041bf143615ba03741bcbddbaa45259ec00509/sqlcipher3-0.6.5-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:d062444e254bf1de1ee904ad19e003972ec90fecb8221fad98967de8775f985e", size = 3194728, upload-time = "2026-11-05T14:21:52.466Z" },
+    { url = "https://files.pythonhosted.org/packages/18/83/0416870293d6d590d12e12463b91787b7349b01e6b4ffb194e910fcd69f3/sqlcipher3-0.6.5-cp312-cp312-manylinux_2_28_aarch64.whl", hash = "sha256:b37227bb2ca9d647fd056d33f496716d3436a4aa4a027434e50a7192a1d7d567", size = 7387121, upload-time = "2026-11-05T14:21:53.932Z" },
+    { url = "https://files.pythonhosted.org/packages/a1/24/c86a829d701dd87c4908661f101dc0cacf93e2c00efae73624882767ea90/sqlcipher3-0.6.5-cp312-cp312-musllinux_1_2_aarch64.whl", hash = "sha256:e28ed3889986e51cb47c9583f71f7e12b53b7ab1862d5c61119f43077246e4d4", size = 7342114, upload-time = "2026-11-05T14:21:59.032Z" },
+    { url = "https://files.pythonhosted.org/packages/38/a0/442420043ede35d6791cd24e3d965912d85348a0718e0cc2ebc546c29d95/sqlcipher3-0.6.5-cp312-cp312-win_amd64.whl", hash = "sha256:51a0aa43147bdc8b7d429564bfdf8efaebc3a616b221f704dfd507645767490d", size = 2571190, upload-time = "2026-11-05T14:22:03.324Z" },
+    { url = "https://files.pythonhosted.org/packages/99/99/8730086e52ab55d5350c41eb2a988a2def76d045eac88389ec0fb89184c2/sqlcipher3-0.6.5-cp312-cp312-win_arm64.whl", hash = "sha256:c0324ec4523bf774e6799f22cd0167fa0f0b674c5221ab09c32fbd59469e0724", size = 2790070, upload-time = "2026-11-05T14:22:04.891Z" },
+    { url = "https://files.pythonhosted.org/packages/1e/ba/8ecec5b4074d625ace4c5e7cc1aa053642de9044c21f6c1e22a0c0382a06/sqlcipher3-0.6.5-cp313-cp313-macosx_10_13_universal2.whl", hash = "sha256:e01d703bf8e43a6063ca4f4ae72ec0f326bd5a0345f2d78e4e626df275cd2d8f", size = 4996279, upload-time = "2026-11-05T14:22:06.47Z" },
+    { url = "https://files.pythonhosted.org/packages/58/27/e695bb46524d6b3e103eb94e5d917575d6b98cabf5896acb5fdd2c280b3a/sqlcipher3-0.6.5-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:3914559cb648a1473953b475259dc8049c617415525978d52b29ba9d9f81173a", size = 3193747, upload-time = "2026-11-05T14:22:09.116Z" },
+    { url = "https://files.pythonhosted.org/packages/9b/4e/daf19caf92bed2eed28cc4bbe41c8b521434ab3846f2f15858f522470bab/sqlcipher3-0.6.5-cp313-cp313-manylinux_2_28_aarch64.whl", hash = "sha256:626d22c5a6157fb38b3528868b7cc43998bc8d68ed0c4640f73caa532c8a97a5", size = 7382258, upload-time = "2026-11-05T14:22:10.441Z" },
+    { url = "https://files.pythonhosted.org/packages/6f/11/71a125c698c4a8c0273781e64af31b3f29396cb0c510bea9430b9cdc9f95/sqlcipher3-0.6.5-cp313-cp313-musllinux_1_2_aarch64.whl", hash = "sha256:c73f7e060e5f0ac32436cd6d0a6c6571ff1b87ffd41b27cfd2c80d87abcb0d45", size = 7338682, upload-time = "2026-11-05T14:22:15.702Z" },
+    { url = "https://files.pythonhosted.org/packages/8b/d5/42ad53c43490556fb0e9b3be478f1f70e82aaff165fff93c5f6d3838cf28/sqlcipher3-0.6.5-cp313-cp313-win_amd64.whl", hash = "sha256:c3b5f2afc45a64d987dde007c8ef7d21f47014dcf85633c29cccdd764cdedec3", size = 2570685, upload-time = "2026-11-05T14:22:20.093Z" },
+    { url = "https://files.pythonhosted.org/packages/d5/30/1977afd88e9bdf6d649bab23e4b4aa82663500698dec918d44fa1bc5b925/sqlcipher3-0.6.5-cp313-cp313-win_arm64.whl", hash = "sha256:b8d40bb86a0fb05f80ac630f7aec41bb5d1ea7db17ae147decdcce984fdc07e5", size = 2789474, upload-time = "2026-11-05T14:22:21.696Z" },
+    { url = "https://files.pythonhosted.org/packages/10/d3/1403e974397e8e7d75d319c52a88b322c44082fb05ae9b3259499d0168ec/sqlcipher3-0.6.5-cp314-cp314-macosx_10_15_universal2.whl", hash = "sha256:01ff0f3f9f4188e0fc84a8ea21169eb67bdbff2e99e294d6f5069d46a356ff26", size = 4996228, upload-time = "2026-11-05T14:22:23.103Z" },
+    { url = "https://files.pythonhosted.org/packages/d7/68/476a05423eee890381e4fc453f09f69476bb126f6dda7130dc117289dbfe/sqlcipher3-0.6.5-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:7bc56497b16a804eb54be6b14e817dac4377e1600b38c09bb3536d8c11c1de4a", size = 3193924, upload-time = "2026-11-05T14:22:25.866Z" },
+    { url = "https://files.pythonhosted.org/packages/93/da/a7205d70e33acbbda7835e8ad835d1ab30cb6a699f90bd9e32d667870d25/sqlcipher3-0.6.5-cp314-cp314-manylinux_2_28_aarch64.whl", hash = "sha256:684e16ef9243726053a7efe4ec0fbc74cd06a8aba8f680a271d96617a0c2f124", size = 7383078, upload-time = "2026-11-05T14:22:27.379Z" },
+    { url = "https://files.pythonhosted.org/packages/ac/63/23e79db4e57118dd3dec1a92484dfe2ced575300a266217054934377f971/sqlcipher3-0.6.5-cp314-cp314-musllinux_1_2_aarch64.whl", hash = "sha256:c52d9052f3a86efd6caa7a12f27c673967591458420b12875a3a0f8e15c49448", size = 7339709, upload-time = "2026-11-05T14:22:31.871Z" },
+    { url = "https://files.pythonhosted.org/packages/94/5a/c0671928484bd390efe15da1552ad2c9656a6bda09221f0982b6d0a6917b/sqlcipher3-0.6.5-cp314-cp314-win_amd64.whl", hash = "sha256:3e59cf9a4b197e82e96de0f88ae402e9c19c61f649d2f581eb8fbbb42e08a9ef", size = 2647090, upload-time = "2026-11-05T14:22:37.538Z" },
+    { url = "https://files.pythonhosted.org/packages/b2/c0/d94087c2b60e344f3335c2097a5e9ffc137fe3f5deb6e5621677c45b4189/sqlcipher3-0.6.5-cp314-cp314-win_arm64.whl", hash = "sha256:57fa24b25f243a72f4d25cadeec2b2354678c1c0569776cb782f36717bcb4e96", size = 2868786, upload-time = "2026-11-05T14:22:39.126Z" },
+    { url = "https://files.pythonhosted.org/packages/56/1e/985732663de6ddb2dee779f2e9a2fa33180bf5abca3bce83e7f298ae2a57/sqlcipher3-0.6.5-cp314-cp314t-macosx_10_15_universal2.whl", hash = "sha256:c4af9b1a586ec8602580125c5958ba5a2386803d2bdba586974ef1ece298fd5e", size = 5000521, upload-time = "2026-11-05T14:22:40.585Z" },
+    { url = "https://files.pythonhosted.org/packages/88/ac/ae52d1f1d4eec2b2e8c0ba4a7358b080e8203ffe472af0460e7aa2e6cfca/sqlcipher3-0.6.5-cp314-cp314t-macosx_11_0_arm64.whl", hash = "sha256:1d23680db215c3c1829e35545431500ad28a3930663e900379d6d9d3f915c2e2", size = 3196115, upload-time = "2026-11-05T14:22:43.257Z" },
+    { url = "https://files.pythonhosted.org/packages/78/fd/43342c74415175b2092e34c4fbac252bf89e7900b9658c299cd813a682ec/sqlcipher3-0.6.5-cp314-cp314t-manylinux_2_28_aarch64.whl", hash = "sha256:7fe7e2cbc53797612efe071ea0b1f53db64f734934e6fde4037626ae5d24888c", size = 7425073, upload-time = "2026-11-05T14:22:44.66Z" },
+    { url = "https://files.pythonhosted.org/packages/e8/26/c527774ea40366c8c2435436947d76f7d91456268f0f3a1062a9f753c64c/sqlcipher3-0.6.5-cp314-cp314t-musllinux_1_2_aarch64.whl", hash = "sha256:c37c33a8c65ac5c91b6ff718b061fb7bb5aa48e98bc10e253276c2fbf2174128", size = 7382588, upload-time = "2026-11-05T14:22:49.589Z" },
+    { url = "https://files.pythonhosted.org/packages/8c/1c/b85ae38712d3fdb71b7b7dabe1ac6436e4250ac0d195b718ba34626d66fb/sqlcipher3-0.6.5-cp314-cp314t-win_amd64.whl", hash = "sha256:9cba8c4113e9e64274923b4a237c068286975c3dc3d7ec887cf55bbee782ebd7", size = 2648703, upload-time = "2026-11-05T14:22:54.303Z" },
+    { url = "https://files.pythonhosted.org/packages/5e/ef/63b3484868f91d9db2f5a5151df515f80f3f6b6d3e010626afa2e04ff687/sqlcipher3-0.6.5-cp314-cp314t-win_arm64.whl", hash = "sha256:1315b1f59f4908c7d43cf3a674fb4d1090cb47620597c4cfa99d9ce982f704f1", size = 2870591, upload-time = "2026-11-05T14:22:55.767Z" },
+    { url = "https://files.pythonhosted.org/packages/f9/5d/422cdba22537d9fad0eb925ef308845414b6491db116ffb0a1400c016c2a/sqlcipher3-0.6.5-cp315-cp315-macosx_10_15_universal2.whl", hash = "sha256:cbb185b400effd501b3cad120e15ce8246d1a25ca5a041f1380a5828e91a3be1", size = 4998115, upload-time = "2026-11-05T14:22:57.729Z" },
+    { url = "https://files.pythonhosted.org/packages/2b/e1/7a2248a82f3bbdb52d2e765c64554ebf748c87a23e0f744bbf92ccd837a3/sqlcipher3-0.6.5-cp315-cp315-macosx_11_0_arm64.whl", hash = "sha256:05ad2ff4c157038076f2c9270a18a1dc9496e8449248e1bb0128ab5a79b9a8b9", size = 3195470, upload-time = "2026-11-05T14:23:00.283Z" },
+    { url = "https://files.pythonhosted.org/packages/5d/02/60ee1180661d08ee0011d5eec2662f7308ccdd05e833be2d1f436c30ad40/sqlcipher3-0.6.5-cp315-cp315-manylinux_2_28_aarch64.whl", hash = "sha256:0f6efebef31bf43a89fba70234884b316c0edbdf486d99b37c193b5b61eb91e1", size = 7389276, upload-time = "2026-11-05T14:23:01.942Z" },
+    { url = "https://files.pythonhosted.org/packages/4e/30/f8ac5bd17287f0b7f921dafb07ef4a8033db2268147690f13ee9a325c5c2/sqlcipher3-0.6.5-cp315-cp315-musllinux_1_2_aarch64.whl", hash = "sha256:608d11fb154edd44bdb2fbbf840b8cf83c0c506039373e23c6d9d31c18942e2f", size = 7347236, upload-time = "2026-11-05T14:23:07.145Z" },
+    { url = "https://files.pythonhosted.org/packages/6c/87/e46ffaebf043a0ab63977e1dff5f0f02beb034e20b96a751e23b3ace21fd/sqlcipher3-0.6.5-cp315-cp315-win_amd64.whl", hash = "sha256:b5009a6ee95c741b07cbc91d412599a5b776c52b3a4a0924689e1b4880504a19", size = 2647146, upload-time = "2026-11-05T14:23:12.422Z" },
+    { url = "https://files.pythonhosted.org/packages/20/d3/5900c7da1ee9d2c536030e9e76fe73fb9cb4e8699a0540d4c6fc197b4acc/sqlcipher3-0.6.5-cp315-cp315-win_arm64.whl", hash = "sha256:bc68c0e95ed780e264a248400576aab08504144c571cd975c5918bcaac0888df", size = 2868884, upload-time = "2026-11-05T14:23:13.635Z" },
+    { url = "https://files.pythonhosted.org/packages/7d/d5/4df876e6897475c597f0f3b3c9f8865cbcd3cc29d400945116e60c0bac06/sqlcipher3-0.6.5-cp315-cp315t-macosx_10_15_universal2.whl", hash = "sha256:0bd3fc649473debaf31583ef53aef2f1e27988a4ec6ad5af1eb72f892fe8fb80", size = 5002455, upload-time = "2026-11-05T14:23:15.061Z" },
+    { url = "https://files.pythonhosted.org/packages/00/8b/d50391a0528ac3d31a6ccb992623b9335858e0e63eed8b105f901a187187/sqlcipher3-0.6.5-cp315-cp315t-macosx_11_0_arm64.whl", hash = "sha256:f4582cec64cbf03f517f1349b1048bf990eef1b1e9ff86942b12c847898cc46d", size = 3197385, upload-time = "2026-11-05T14:23:18.142Z" },
+    { url = "https://files.pythonhosted.org/packages/2c/fa/c4900a00e8c8948f7bb0307038a1346842d62f96c8016443f6ed190bbbc9/sqlcipher3-0.6.5-cp315-cp315t-manylinux_2_28_aarch64.whl", hash = "sha256:b0c3020720a4244cc4ccbba8df841aeb5292e756ed8eedb554e9ce30c90d8228", size = 7431107, upload-time = "2026-11-05T14:23:19.573Z" },
+    { url = "https://files.pythonhosted.org/packages/d6/26/c62b5a43cc6d946f927246ab8f43c3111e361d50eb73e046bd64222f7aba/sqlcipher3-0.6.5-cp315-cp315t-musllinux_1_2_aarch64.whl", hash = "sha256:171e3fb15bb7739d3b936a01aa146a86ec3436c24968b7f157077d3bbe77e47f", size = 7388056, upload-time = "2026-11-05T14:23:25.07Z" },
+    { url = "https://files.pythonhosted.org/packages/54/16/e29035f95b4d1c6197f8704d31599bf69cd44652945f7630264e4c6fd020/sqlcipher3-0.6.5-cp315-cp315t-win_amd64.whl", hash = "sha256:1a1619f4038c3593b314746d6d3faac4b94ec4b620377ebbd700141a76a725a3", size = 2648692, upload-time = "2026-11-05T14:23:29.86Z" },
+    { url = "https://files.pythonhosted.org/packages/6d/93/fa49ac66a7d7312c0ede840f1164382dd4e89eb67409b963de96c0366afc/sqlcipher3-0.6.5-cp315-cp315t-win_arm64.whl", hash = "sha256:c53f36bb8b94acb6fafb4463529381a8c0cadf1e880eb248f8f6ca5ef15ecd46", size = 2870628, upload-time = "2026-11-05T14:23:31.306Z" },
+]
 
 [[package]]
 name = "sqlcipher3-binary"
@@ -2713,7 +2751,7 @@ requires-dist = [
     { name = "pypdfium2", specifier = ">=5.15.2" },
     { name = "python-multipart", specifier = ">=0.0.34" },
     { name = "sqlalchemy", specifier = ">=2.1.9" },
-    { name = "sqlcipher3", marker = "platform_machine == 'aarch64'", specifier = "==0.6.0" },
+    { name = "sqlcipher3", marker = "platform_machine == 'aarch64'", specifier = "==0.6.5" },
     { name = "sqlcipher3-binary", marker = "platform_machine != 'aarch64'", specifier = ">=0.5" },
     { name = "typer", specifier = ">=0.29.2" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.54.0" },
