@@ -213,6 +213,15 @@ def test_the_words_and_numbers_it_expects_are_stewards_own():
     from steward_manager import engine, server, window
     from steward_manager import release as manager_release
 
+    from steward_manager import steward_exec
+
+    # the pattern the release mode takes the window's link apart with, held to the three shapes setup_link returns
+    plain = "http://localhost:8420/setup#" + "t" * 43
+    for restore in (False, True):
+        mark = steward_exec.FROM_MANAGER + (steward_exec.RESTORE_MARK if restore else "")
+        link = plain.replace("/setup#", f"/setup{mark}#", 1)
+        assert release.SETUP_LINK.search(link)[1] == "t" * 43, link
+    assert release.SETUP_LINK.search(plain)[1] == "t" * 43
     assert stage1.ALREADY_CLI in setup_link.ALREADY_CLI and guard.CREATED.startswith(stage1.NEW_INSTALL)
     assert (ROOT / "deploy/compose.yml").read_text().count(stage1.BACKUP_LINE) == 1
     assert stage1.VARIANTS == VARIANTS

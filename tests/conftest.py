@@ -10,7 +10,6 @@ from datetime import datetime, timedelta, timezone
 os.environ["_TYPER_FORCE_DISABLE_TERMINAL"] = "1"
 
 import pytest  # noqa: E402
-from hypothesis import HealthCheck, settings  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
@@ -29,11 +28,19 @@ from tests.manager_fakes import fake_compose, fake_docker, fake_raw_docker, fake
 # To explore, with random examples and more of them, by hand and never in a deploy:
 #     STEWARD_HYPOTHESIS=explore STEWARD_HYPOTHESIS_EXAMPLES=2000 uv run pytest tests/boundary/test_text_properties.py
 # A failure there prints its seed and input; pin it in the test as an @example.
-_QUIET = dict(deadline=None, database=None, suppress_health_check=[HealthCheck.too_slow])
-settings.register_profile("steward", max_examples=200, derandomize=True, **_QUIET)
-settings.register_profile("explore", max_examples=int(os.environ.get("STEWARD_HYPOTHESIS_EXAMPLES", "2000")),
-                          derandomize=False, **_QUIET)
-settings.load_profile("explore" if os.environ.get("STEWARD_HYPOTHESIS") == "explore" else "steward")
+# hypothesis is a dev package. arm64-eval.yml runs the redaction eval with pytest inside the gateway image, which has
+# no dev packages and no property tests to run, so there the profiles are skipped. Any other import error still fails.
+try:
+    from hypothesis import HealthCheck, settings
+except ModuleNotFoundError as e:
+    if e.name != "hypothesis":
+        raise
+else:
+    _QUIET = dict(deadline=None, database=None, suppress_health_check=[HealthCheck.too_slow])
+    settings.register_profile("steward", max_examples=200, derandomize=True, **_QUIET)
+    settings.register_profile("explore", max_examples=int(os.environ.get("STEWARD_HYPOTHESIS_EXAMPLES", "2000")),
+                              derandomize=False, **_QUIET)
+    settings.load_profile("explore" if os.environ.get("STEWARD_HYPOTHESIS") == "explore" else "steward")
 
 # Every logger the gateway's setup_logging() touches: the root, the gateway's own, the quiet libraries and uvicorn's,
 # and Steward's own (steward.logs.configure).
@@ -77,6 +84,7 @@ def no_real_ollama(monkeypatch):
     monkeypatch.setattr("steward_gateway.cli.local_model_line", lambda cfg, **k: "Local model: (a test)")
 
 
+@pytest.hookimpl(optionalhook=True)      # xdist's hook: pytest refuses an unknown one where xdist isn't installed
 def pytest_xdist_auto_num_workers(config):
     """`-n auto` takes half the cores, never all of them (flaky-test audit S6). The deploy's run shares the machine
     with the gateway, Ollama and agents, and a suite that starves its own workers turns every ceiling into a flake."""

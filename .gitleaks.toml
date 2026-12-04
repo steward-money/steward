@@ -10,13 +10,26 @@
 # licensed, Copyright (c) 2019 Zachary Rice; the rules below are its work. To update: copy the new version's rules
 # over everything below the marker line, keep this header and the allowlists, and run the secret-scan tests.
 #
-# The one allowlist is ours, global: one regex for each known test dummy that gitleaks reports. regexTarget =
+# The allowlists are ours. The first, global: one regex for each known test dummy that gitleaks reports. regexTarget =
 # "match": a regex is tried on the text a rule matched, never on the whole line, and each is anchored (^...$) to
 # exactly that text, so another secret on the same line is still reported. The tests check that every regex is
 # anchored and matches its dummy, and (with the real gitleaks) that each is still needed and that a real-looking
 # secret beside each is still caught. The web app gets no entry: it never writes a fact name right after `key:`
 # (web/src/api/facts.ts), and CI scans its built bundle with this file. Never add `paths` or `stopwords` here:
 # nothing is waved through unread.
+#
+# The others exist only because signed public history can't change. CI scans every public commit, this file's own
+# history included (it reads a copy outside the checkout, as gitleaks skips the file at --config's path), and
+# Steward 0.1.0 (5b35a8c, signed) added lines that today's rules report and today's tree no longer has: the 401(k)
+# field key written right after `key:` in web/src/screens/profile/, and in that commit's .gitleaks.toml, comments
+# quoting that key and the bedrock rule's regex, a literal that matches itself. Each such allowlist names that one
+# commit, condition = "AND" (gitleaks's default "OR" would wave the whole commit through on its SHA alone), one
+# rule, and anchored regexes for the exact text that rule matched there. The SHA is split over two lines (a TOML
+# line-ending backslash, which drops the break), as sourcegraph-access-token reports 40 hex digits in a row in any
+# file that names sourcegraph, as this one does. A gitleaks dir scan (the export, the bundle) has no commit, so
+# these never apply to it; nor do they to any other commit. The tests prove, with the real gitleaks on a scratch
+# repository holding those lines, that each regex is needed in its commit, that the same lines in a later commit are
+# still reported, and that a real-looking secret beside each is still caught.
 title = "Steward export"
 minVersion = "v8.25.0"
 
@@ -28,6 +41,29 @@ regexes = [
   '''^key: STEWARD_LIVE_ANTHROPIC=1 $''',                # tests/gateway/test_live_smoke.py, a docstring command line
   '''^key": "jr\.k401_pct_bp"$''',                       # a fact key: tests/test_facts_api.py
   '''^key": "jr\.payroll_k401_cents"$''',                # a fact key: tests/test_next_dollar_api.py
+]
+
+[[allowlists]]
+description = "Signed public history: Steward 0.1.0's 401(k) field key after key:"
+commits = ["""5b35a8c58f584a8aa0b1904d\
+  d6459438a3a2b1d6"""]   # Steward 0.1.0, split in two (see above)
+condition = "AND"
+targetRules = ["generic-api-key"]
+regexTarget = "match"
+regexes = [
+  '''^key: 'jr\.k401_pct_bp'$''',                        # web/src/screens/profile/*.ts, .gitleaks.toml:39
+  '''^key:"jr\.k401_pct_bp"$''',                         # .gitleaks.toml:15, a comment
+]
+
+[[allowlists]]
+description = "Signed public history: Steward 0.1.0's .gitleaks.toml, the bedrock rule's own regex line"
+commits = ["""5b35a8c58f584a8aa0b1904d\
+  d6459438a3a2b1d6"""]   # Steward 0.1.0, split in two (see above)
+condition = "AND"
+targetRules = ["aws-amazon-bedrock-api-key-short-lived"]
+regexTarget = "match"
+regexes = [
+  '''^bedrock-api-key\-YmVkcm9jay5hbWF6b25hd3MuY29t$''', # .gitleaks.toml:205; \- keeps the rule's keyword off this line
 ]
 
 # ---- The default rules of gitleaks v8.30.1, unchanged from here on ----

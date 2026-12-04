@@ -21,6 +21,8 @@ from tests.real_docker.stage1 import PASSWORD, USER, WINDOW_ADDRESS, key_of, wor
 
 TAG = re.compile(r"v\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?", re.ASCII)
 MANAGER = f"{REPO}/steward-manager"
+# The window's link is marked as opened by the manager: /setup?from=manager#<token>, with &restore=1 on a restore
+SETUP_LINK = re.compile(r"/setup(?:\?from=manager(?:&restore=1)?)?#(\S+)")
 WINDOW = "steward-manager"
 WINDOW_LABEL = "app.stewardmoney.window"
 IDENTITY = "https://github.com/steward-money/steward/.github/workflows/release.yml@refs/tags/"
@@ -29,7 +31,7 @@ IMAGES = ("steward", "steward-proxy", "steward-gateway", "steward-manager")
 IDLE_S = 15 * 60                    # server.IDLE_S: the window closes itself after this long with nothing going
 HANDED_S = 120                      # window.HANDED_S: how long a window that handed over goes on answering
 LOGIN_URL = re.compile(r"https://login\.tailscale\.com/a/[0-9A-Za-z]{6,64}")        # phone.LOGIN_RE
-FAKE_KEY = "sk-ant-real-docker-pass-0123456789abcdefghijABCDEFGHIJ"       # made up; its shape is all that is real
+FAKE_KEY = "sk-ant-pq7Zx3KfW9mT4vLb2NcR8yHd5GjA6sUe1XoV0iQw"       # made up; its shape is all that is real
 
 
 def tags(env=os.environ) -> tuple[str | None, str | None]:
@@ -93,7 +95,7 @@ def start_steward(r: Report, http: Http, tag: str) -> Steward:
     s = Steward()
     r.equal("Start: Steward answers as this release", s.wait(120).get("version"), tag[1:])
     status, link = http.post("/api/setup-link")
-    token = re.search(r"/setup#(\S+)", (link or {}).get("link", "") if isinstance(link, dict) else "")
+    token = re.search(SETUP_LINK, (link or {}).get("link", "") if isinstance(link, dict) else "")
     r.check("Start: the window gives the one-time link", status == 200 and token is not None, f"answered {status}")
     r.equal("Start: the first account is made from it", s.make_first(token[1], USER, PASSWORD)[0] if token else None, 200)
     return s
@@ -204,7 +206,7 @@ def _service(name: str) -> str | None:
 def _phone(r: Report, http: Http) -> None:
     r.equal("phone: Turn on is taken", http.post("/api/phone/on")[0], 202)
     seen = wait_for("Tailscale's sign-in link", lambda: (p := http.get("/api/phone")[1])
-                    and (p.get("phase") == "sign_in" or p.get("error")) and p, timeout=420, every=3)
+                    and (LOGIN_URL.fullmatch(p.get("login_url") or "") or p.get("error")) and p, timeout=420, every=3)
     r.check("phone: the window shows Tailscale's sign-in link", seen.get("phase") == "sign_in"
             and LOGIN_URL.fullmatch(seen.get("login_url") or "") is not None, f"{seen.get('phase')} {seen.get('error')}")
     sidecar = _service("tailscale")
@@ -231,12 +233,27 @@ def _phone(r: Report, http: Http) -> None:
 
 API_HOST = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}", re.ASCII)
 CLIENT_HOST = 'import anthropic; print(anthropic.Anthropic(api_key="not-a-key").base_url.host)'
+PROBE = ("import os, sys, httpx\n"
+         "print({k: v for k, v in os.environ.items() if 'PROXY' in k.upper() or 'CERT' in k.upper()})\n"
+         "try:\n    print(httpx.get('https://' + sys.argv[1] + '/').status_code)\n"
+         "except Exception as e:\n    print(repr(e), repr(e.__cause__))\n"
+         "import anthropic\n"
+         "try:\n    c = anthropic.Anthropic(api_key='not-a-key', max_retries=0, open_telemetry=False)\n"
+         "    print(c.messages.count_tokens(model='claude-sonnet-4-5', messages=[{'role': 'user', 'content': 'hi'}]))\n"
+         "except Exception as e:\n    print('sdk', repr(e), repr(e.__cause__), repr(e.__cause__.__cause__ if e.__cause__ else None))\n")
+# The root goes onto every file of trust the gateway's own client may read: certifi's, and the system's
+TRUST = ("import os, ssl, sys, certifi\n"
+         "root = b'\\n' + sys.stdin.buffer.read()\n"
+         "for f in {certifi.where(), ssl.get_default_verify_paths().cafile, '/etc/ssl/certs/ca-certificates.crt'}:\n"
+         "    if f and os.path.isfile(f):\n"
+         "        open(f, 'ab').write(root)\n"
+         "        print('trusted in', f)\n")
 LOOKUP = 'import socket, sys; print(" ".join(sorted({a[4][0] for a in socket.getaddrinfo(sys.argv[1], 443)})))'
 
 
 def _fake_anthropic(folder: Path, gateway: str, steward_image: str) -> bool:
     """A stand-in for Anthropic's API on the gateway's own way out: a certificate authority made here, its root
-    added to the gateway's trust (certifi's file, inside that one container), and a container that takes the API's
+    added to the gateway's trust (certifi's file and the system's, inside that one container), and a container that takes the API's
     name on the egress network. Nothing of the project the window wrote is changed.
 
     The driver names no real endpoint. The name is asked of the gateway's own client, inside its container
@@ -267,8 +284,7 @@ def _fake_anthropic(folder: Path, gateway: str, steward_image: str) -> bool:
        "/fake_anthropic.py", "/certs/leaf.pem", "/certs/leaf.key")
     wait_for("the stand-in to listen", lambda: "LISTENING" in sh("docker", "logs", "fake-anthropic", show=False).out,
              timeout=30)
-    sh("docker", "exec", "-u", "0", "-i", gateway, "sh", "-c",
-       'cat >> "$(python -c "import certifi; print(certifi.where())")"', input=(certs / "root.pem").read_bytes())
+    sh("docker", "exec", "-u", "0", "-i", gateway, "python", "-c", TRUST, input=(certs / "root.pem").read_bytes())
     address = inspect("fake-anthropic", f'{{{{(index .NetworkSettings.Networks "{egress[0]}").IPAddress}}}}')
     leads_to = sh("docker", "exec", gateway, "python", "-c", LOOKUP, host, show=False, check=False).out.split()
     print(f"inside the gateway, its client's host leads to {leads_to}; the stand-in is at {address}", flush=True)
@@ -294,6 +310,13 @@ def _ask(r: Report, http: Http, s: Steward, folder: Path) -> None:
     r.equal("ask: the key is saved, and the gateway's check with Anthropic's stand-in passes",
             (status, saved), (200, {"saved": True, "checked": True}))
     seen = sh("docker", "logs", "fake-anthropic", show=False).out
+    if saved.get("checked") is not True:        # what the gateway itself says of the check, for the log
+        said = sh("docker", "exec", gateway, "steward-gateway", "check", "--json", show=False, check=False)
+        r.note("ask: the gateway's own check, run again", f"{said.code} {said.out.strip()[-400:]} {said.err.strip()[-400:]}")
+        probe = sh("docker", "exec", gateway, "python", "-c", PROBE, sh("docker", "exec", gateway, "python", "-c", CLIENT_HOST, show=False).out.strip(), show=False, check=False)
+        r.note("ask: a plain request from the gateway to the stand-in", f"{probe.code} {probe.out.strip()[-700:]} {probe.err.strip()[-500:]}")
+        both = sh("docker", "logs", "fake-anthropic", show=False, check=False)
+        r.note("ask: the stand-in's own words", f"{both.out.strip()[-500:]} | {both.err.strip()[-500:]}")
     want = f"key-sha256={sha256(FAKE_KEY.encode())}"
     r.check("ask: the key reached the stand-in, from the gateway, on both of the check's requests",
             f"REQUEST POST /v1/messages/count_tokens {want}" in seen and f"REQUEST POST /v1/messages {want}" in seen,

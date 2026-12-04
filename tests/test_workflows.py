@@ -253,7 +253,7 @@ def test_ci_runs_every_suite_the_claims_and_the_secret_scan():
     runs = "\n".join(s.get("run", "") for s in steps(load("ci.yml")))
     for cmd in ("uv sync --frozen", "uv run pytest tests/test_claims.py -q", "uv run pytest -n auto -q", "npm ci",
                 "npx vitest run", "npx tsc --noEmit", "npm run build",
-                "go install github.com/zricethezav/gitleaks/v8@v8.30.1", "gitleaks git --config .gitleaks.toml",
+                "go install github.com/zricethezav/gitleaks/v8@v8.30.1", "gitleaks git --config ",
                 "--ignore-gitleaks-allow", "--gitleaks-ignore-path", "--redact"):
         assert cmd in runs, cmd
 
@@ -301,6 +301,12 @@ def test_the_secret_scan_reads_the_whole_history_with_the_root_config():
     checkout = next(s for s in job["steps"] if s.get("uses", "").startswith("actions/checkout@"))
     assert checkout["with"]["fetch-depth"] == 0
     assert (ROOT / ".gitleaks.toml").is_file()
+    # gitleaks skips every file whose path equals --config's: a copy outside the checkout keeps .gitleaks.toml's own
+    # history scanned (`--config .gitleaks.toml` left it unread in every commit).
+    scan = next(s["run"] for s in job["steps"] if "gitleaks git" in s.get("run", ""))
+    assert 'cp .gitleaks.toml "$RUNNER_TEMP/gitleaks.toml"' in scan
+    assert 'gitleaks git --config "$RUNNER_TEMP/gitleaks.toml" ' in scan and scan.rstrip().endswith(" .")
+    assert scan.index("cp .gitleaks.toml") < scan.index("gitleaks git")
 
 
 def test_the_web_job_scans_the_built_bundle_with_the_same_pinned_gitleaks():

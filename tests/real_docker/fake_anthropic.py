@@ -31,8 +31,9 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(raw or b"{}")
         except ValueError:
             body = {}
-        key = self.headers.get("x-api-key", "")
+        key = self.headers.get("x-api-key", "") or self.headers.get("authorization", "").removeprefix("Bearer ")
         print(f"REQUEST POST {self.path.split('?')[0]} key-sha256={hashlib.sha256(key.encode()).hexdigest()}", flush=True)
+        print("HEADERS " + " ".join(sorted(k.lower() for k in self.headers.keys())), flush=True)     # names only
         status, out = answer(self.path, body if isinstance(body, dict) else {})
         data = json.dumps(out).encode()
         self.send_response(status)
