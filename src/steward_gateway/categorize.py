@@ -17,7 +17,7 @@ from dataclasses import dataclass
 import httpx2
 
 from steward_boundary import vocab as V
-from steward_gateway.ollama import OPTIONS, ThinkCheck
+from steward_gateway.ollama import KEEP_ALIVE, OPTIONS, ThinkCheck
 
 # transfer and investment come from rules; reimbursement only from a person or a rule (reimbursable spec, Privacy)
 ALLOWED = tuple(c for c in V.CATEGORIES if c not in ("transfer", "investment", "reimbursement"))
@@ -182,7 +182,7 @@ class Categorizer:
         lines = "\n".join(_line(i, r) for i, r in enumerate(rows, 1))
         prompt = PROMPT.format(guide=guide, examples=_examples_text(examples), lines=lines)
         body = {"model": self.model, "prompt": prompt, "stream": False, "format": SCHEMA,
-                "options": dict(OPTIONS), "keep_alive": "30m"}
+                "options": dict(OPTIONS), "keep_alive": KEEP_ALIVE}
         if think_off:
             body["think"] = False
         return body

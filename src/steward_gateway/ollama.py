@@ -26,6 +26,9 @@ PROMPT = ("Write a title of at most six words for this question about a family's
 SCHEMA = {"type": "object", "properties": {"title": {"type": "string"}}, "required": ["title"]}
 THINKING_FAMILIES = ("qwen3", "qwen3.5", "gemma4")
 OPTIONS = {"temperature": 0, "num_ctx": 4096}
+# How long Ollama keeps the categorizer's and the layout reader's model on the GPU after a request. Short, so the card is
+# free for games and other models soon after Steward's work ends; a cold load takes a few seconds, inside the timeouts.
+KEEP_ALIVE = "5m"
 
 
 def thinks(model: str) -> bool:

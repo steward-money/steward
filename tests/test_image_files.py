@@ -119,7 +119,7 @@ def test_on_amd64_the_app_image_installs_exactly_as_before(tmp_path):
 def test_on_arm64_the_build_tools_come_and_go_in_the_same_step(tmp_path):
     calls = [c for c in trace(run_step(ROOT / "Dockerfile", SYNC), "aarch64", tmp_path) if c[0] != "uname"]
     assert [c[0] for c in calls] == ["apt-get", "apt-get", "uv", "strip", "apt-get", "rm", ".venv/bin/python"]
-    assert calls[1][-3:] == ["gcc=4:14.2.0-1", "libc6-dev=2.41-12+deb13u5", "libssl-dev=3.5.10-1~deb13u1"]
+    assert calls[1][-3:] == ["gcc=4:14.2.0-1", "libc6-dev=2.41-12+deb13u6", "libssl-dev=3.5.10-1~deb13u1"]
     assert calls[4][:4] == ["apt-get", "purge", "-y", "--auto-remove"] and set(calls[4][4:]) == {"gcc", "libc6-dev", "libssl-dev"}
 
 

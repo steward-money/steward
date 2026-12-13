@@ -12,7 +12,7 @@ COPY src ./src
 # CPU build from PyTorch's own index, pinned by hash. The last checks fail the build if CUDA got in anyway.
 # No arm64 wheel of sqlcipher3-binary exists; on arm64 uv builds sqlcipher3 from its sdist, which carries the same
 # SQLCipher, so this step adds the compiler first and removes it after, in the one layer. amd64 runs only the uv commands.
-RUN if [ "$(uname -m)" = aarch64 ]; then apt-get update && apt-get install -y --no-install-recommends gcc=4:14.2.0-1 libc6-dev=2.41-12+deb13u5 libssl-dev=3.5.10-1~deb13u1; fi \
+RUN if [ "$(uname -m)" = aarch64 ]; then apt-get update && apt-get install -y --no-install-recommends gcc=4:14.2.0-1 libc6-dev=2.41-12+deb13u6 libssl-dev=3.5.10-1~deb13u1; fi \
  && uv sync --frozen --no-dev --group gateway --group models --no-cache \
       --no-install-package torch --no-install-package triton \
       --no-install-package cuda-bindings --no-install-package cuda-pathfinder --no-install-package cuda-toolkit \

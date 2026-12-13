@@ -14,7 +14,7 @@ from collections.abc import Awaitable, Callable
 import httpx2
 
 from steward_boundary.statements_wire import LAYOUT_SCHEMA, PAGE_SCHEMA, page_answer_errors, shape_errors
-from steward_gateway.ollama import ThinkCheck
+from steward_gateway.ollama import KEEP_ALIVE, ThinkCheck
 
 STATEMENTS_AWAY = "The statement reader on this machine isn't answering."
 TAGS_EVERY_S = 60.0
@@ -155,7 +155,7 @@ class StatementModel:
         options = ({"temperature": 0, "num_ctx": LAYOUT_CTX} if hint is None
                    else {"temperature": RETRY_TEMPERATURE, "seed": RETRY_SEED, "num_ctx": LAYOUT_CTX})
         body = {"model": self.layout_model, "prompt": layout_prompt(pages, hint), "stream": False,
-                "format": LAYOUT_SCHEMA, "options": options, "keep_alive": "30m"}
+                "format": LAYOUT_SCHEMA, "options": options, "keep_alive": KEEP_ALIVE}
         if await self._thinks():
             body["think"] = False
         async with self._one:

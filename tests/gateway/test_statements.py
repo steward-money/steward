@@ -124,6 +124,7 @@ def test_the_request_is_structured_with_think_off_and_the_retry_warmer():
     assert asyncio.run(m.layout(PAGES, hint)) == GOOD
     first, retry = seen
     assert first["format"] == LAYOUT_SCHEMA and first["think"] is False and first["stream"] is False
+    assert first["keep_alive"] == "5m"
     assert first["options"] == {"temperature": 0, "num_ctx": 16384}
     assert retry["options"] == {"temperature": 0.3, "seed": 7, "num_ctx": 16384}
     assert '"ZORBLAX MARKET" @100' in first["prompt"] and "x1" not in first["prompt"]

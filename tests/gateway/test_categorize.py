@@ -48,7 +48,7 @@ def test_answers_come_back_in_order_with_cleaned_merchants():
                                                           Answer("groceries", "Greenleaf Market", confidence=0.93)]
     body = seen[0]
     assert body["model"] == "qwen3.5:9b-q4_K_M" and body["stream"] is False and body["think"] is False
-    assert body["options"] == {"temperature": 0, "num_ctx": 4096} and body["keep_alive"] == "30m"
+    assert body["options"] == {"temperature": 0, "num_ctx": 4096} and body["keep_alive"] == "5m"
     item = body["format"]["properties"]["rows"]["items"]
     assert item["required"] == ["i", "category", "merchant", "confidence", "business"]
     assert item["properties"]["category"]["enum"] == list(C.ALLOWED) and "transfer" not in C.ALLOWED
