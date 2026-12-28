@@ -1,6 +1,6 @@
 # steward-proxy: Caddy with the Cloudflare DNS module, Steward's optional HTTPS front door (docs/quickstart/install.md).
 # Published by .github/workflows/release.yml as ghcr.io/steward-money/steward-proxy. Versions are pinned here and in tests/test_proxy_files.py; change both together.
-FROM caddy:2.11.9-builder@sha256:345264d8c6b50f44f4a4d507d4e6b6bcae40eef2f210d70f76e717fd8cc31baf AS build
+FROM caddy:2.11.9-builder@sha256:409a9e515de42fb07fda78ac23b0c37f75d6a039858c399cad3de5c1c97eeeeb AS build
 # The builder image sets XCADDY_SETCAP=1, which gives the binary file capabilities; compose drops them all, so it couldn't exec.
 ENV XCADDY_SETCAP=0
 RUN xcaddy build v2.11.9 --with github.com/caddy-dns/cloudflare@v0.2.4
